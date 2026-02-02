@@ -1,0 +1,2792 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0a0a0a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Body Tracker" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
+  <title>Body Tracker — Сон и Тело</title>
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #0a0a0a;
+      color: #e5e5e5;
+      min-height: 100vh;
+    }
+    a { color: inherit; }
+    .topbar {
+      position: sticky; top: 0; z-index: 50;
+      background: rgba(10,10,10,0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid #1f1f1f;
+    }
+    .wrap { max-width: 1200px; margin: 0 auto; padding: 14px 16px; }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .brand { font-weight: 800; letter-spacing: 0.2px; background: linear-gradient(135deg, #60a5fa, #a78bfa); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+    .tab {
+      padding: 10px 16px;
+      border-radius: 10px;
+      border: 1px solid #262626;
+      background: #111;
+      color: #bdbdbd;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .tab.active {
+      background: #1b1b1b;
+      border-color: #3b82f6;
+      color: #e5e5e5;
+    }
+    .shell { max-width: 1200px; margin: 0 auto; padding: 16px; }
+    .moduleRoot {
+      border: 1px solid #1f1f1f;
+      background: #0e0e0e;
+      border-radius: 16px;
+      overflow: hidden;
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useMemo } = React;
+
+    // ---- Fitness Tracker module (scoped) ----
+    const FitnessTracker = (() => {
+const { useState, useEffect, useMemo } = React;
+
+const STORAGE_KEY = 'eliya_fitness_tracker';
+const generateId = () => `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+// Локальная дата (не UTC!) — после 00:00 уже новый день
+const getToday = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+// Твои параметры
+const USER_STATS = {
+  weight: 84,
+  height: 171,
+  age: 33,
+  bmr: 1780,  // Базовый метаболизм
+  tdee: 2130, // С учётом активности
+  goal: 1700, // Цель потребления для дефицита
+  // Цели БЖУ для похудения (высокий белок, умеренные жиры, низкие углеводы)
+  proteinGoal: 140, // ~1.7г на кг целевого веса (84кг → 70кг), для сохранения мышц при дефиците
+  fatGoal: 60,      // ~0.8г на кг, минимум для гормонов
+  carbsGoal: 100    // остаток калорий на углеводы (1700 - 140*4 - 60*9 = 620 ккал = ~155г, но для похудения лучше 100)
+};
+
+// База продуктов (на 100г)
+const FOOD_DATABASE = [
+  // Мясо и птица
+  { id: 'chicken_breast', name: 'Куриная грудка', cal: 165, protein: 31, fat: 3.6, carbs: 0, category: 'meat' },
+  { id: 'chicken_thigh', name: 'Куриное бедро', cal: 209, protein: 26, fat: 11, carbs: 0, category: 'meat' },
+  { id: 'chicken_liver', name: 'Куриная печень', cal: 136, protein: 19, fat: 6, carbs: 1, category: 'meat' },
+  { id: 'beef', name: 'Говядина', cal: 250, protein: 26, fat: 15, carbs: 0, category: 'meat' },
+  { id: 'beef_liver', name: 'Говяжья печень', cal: 135, protein: 20, fat: 4, carbs: 4, category: 'meat' },
+  { id: 'pork', name: 'Свинина', cal: 242, protein: 27, fat: 14, carbs: 0, category: 'meat' },
+  { id: 'pork_lean', name: 'Свинина постная', cal: 160, protein: 22, fat: 8, carbs: 0, category: 'meat' },
+  { id: 'turkey', name: 'Индейка', cal: 189, protein: 29, fat: 7, carbs: 0, category: 'meat' },
+  { id: 'turkey_breast', name: 'Индейка грудка', cal: 104, protein: 24, fat: 1, carbs: 0, category: 'meat' },
+  { id: 'minced_meat', name: 'Фарш (говядина)', cal: 254, protein: 17, fat: 20, carbs: 0, category: 'meat' },
+  { id: 'minced_chicken', name: 'Фарш куриный', cal: 143, protein: 17, fat: 8, carbs: 0, category: 'meat' },
+  { id: 'sausage', name: 'Сосиски', cal: 277, protein: 11, fat: 24, carbs: 2, category: 'meat' },
+  { id: 'bacon', name: 'Бекон', cal: 541, protein: 37, fat: 42, carbs: 1, category: 'meat' },
+  { id: 'ham', name: 'Ветчина', cal: 145, protein: 21, fat: 6, carbs: 1, category: 'meat' },
+  { id: 'salami', name: 'Салями', cal: 336, protein: 21, fat: 28, carbs: 1, category: 'meat' },
+  { id: 'duck', name: 'Утка', cal: 337, protein: 19, fat: 28, carbs: 0, category: 'meat' },
+  { id: 'lamb', name: 'Баранина', cal: 209, protein: 25, fat: 11, carbs: 0, category: 'meat' },
+  { id: 'rabbit', name: 'Кролик', cal: 156, protein: 21, fat: 8, carbs: 0, category: 'meat' },
+  
+  // Рыба и морепродукты
+  { id: 'salmon', name: 'Лосось', cal: 208, protein: 20, fat: 13, carbs: 0, category: 'fish' },
+  { id: 'salmon_smoked', name: 'Лосось копчёный', cal: 117, protein: 18, fat: 4, carbs: 0, category: 'fish' },
+  { id: 'tuna', name: 'Тунец', cal: 132, protein: 29, fat: 1, carbs: 0, category: 'fish' },
+  { id: 'tuna_canned', name: 'Тунец консервы', cal: 116, protein: 26, fat: 1, carbs: 0, category: 'fish' },
+  { id: 'cod', name: 'Треска', cal: 82, protein: 18, fat: 0.7, carbs: 0, category: 'fish' },
+  { id: 'shrimp', name: 'Креветки', cal: 99, protein: 24, fat: 0.3, carbs: 0, category: 'fish' },
+  { id: 'herring', name: 'Селёдка', cal: 217, protein: 19, fat: 15, carbs: 0, category: 'fish' },
+  { id: 'mackerel', name: 'Скумбрия', cal: 262, protein: 18, fat: 21, carbs: 0, category: 'fish' },
+  { id: 'sardines', name: 'Сардины', cal: 208, protein: 25, fat: 11, carbs: 0, category: 'fish' },
+  { id: 'squid', name: 'Кальмар', cal: 92, protein: 18, fat: 1.4, carbs: 2, category: 'fish' },
+  { id: 'mussels', name: 'Мидии', cal: 86, protein: 12, fat: 2, carbs: 4, category: 'fish' },
+  { id: 'crab_sticks', name: 'Крабовые палочки', cal: 88, protein: 6, fat: 1, carbs: 14, category: 'fish' },
+  { id: 'fish_sticks', name: 'Рыбные палочки', cal: 220, protein: 12, fat: 10, carbs: 20, category: 'fish' },
+  
+  // Яйца и молочка
+  { id: 'egg', name: 'Яйцо (1 шт ~60г)', cal: 155, protein: 13, fat: 11, carbs: 1, category: 'dairy' },
+  { id: 'egg_white', name: 'Белок яйца', cal: 52, protein: 11, fat: 0.2, carbs: 0.7, category: 'dairy' },
+  { id: 'egg_yolk', name: 'Желток яйца', cal: 322, protein: 16, fat: 27, carbs: 4, category: 'dairy' },
+  { id: 'milk', name: 'Молоко 2.5%', cal: 52, protein: 3, fat: 2.5, carbs: 5, category: 'dairy' },
+  { id: 'milk_skim', name: 'Молоко 0.5%', cal: 35, protein: 3.4, fat: 0.5, carbs: 5, category: 'dairy' },
+  { id: 'kefir', name: 'Кефир 2.5%', cal: 53, protein: 3, fat: 2.5, carbs: 4, category: 'dairy' },
+  { id: 'kefir_low', name: 'Кефир 1%', cal: 40, protein: 3, fat: 1, carbs: 4, category: 'dairy' },
+  { id: 'cottage_cheese', name: 'Творог 5%', cal: 121, protein: 17, fat: 5, carbs: 2, category: 'dairy' },
+  { id: 'cottage_cheese_0', name: 'Творог 0%', cal: 71, protein: 18, fat: 0.1, carbs: 1.8, category: 'dairy' },
+  { id: 'cottage_cheese_9', name: 'Творог 9%', cal: 159, protein: 16, fat: 9, carbs: 2, category: 'dairy' },
+  { id: 'cheese', name: 'Сыр твёрдый', cal: 402, protein: 25, fat: 33, carbs: 0, category: 'dairy' },
+  { id: 'cheese_mozzarella', name: 'Моцарелла', cal: 280, protein: 22, fat: 22, carbs: 2, category: 'dairy' },
+  { id: 'cheese_feta', name: 'Фета', cal: 264, protein: 14, fat: 21, carbs: 4, category: 'dairy' },
+  { id: 'cheese_curd', name: 'Адыгейский сыр', cal: 240, protein: 18, fat: 18, carbs: 2, category: 'dairy' },
+  { id: 'sour_cream', name: 'Сметана 20%', cal: 206, protein: 3, fat: 20, carbs: 3, category: 'dairy' },
+  { id: 'sour_cream_10', name: 'Сметана 10%', cal: 115, protein: 3, fat: 10, carbs: 3, category: 'dairy' },
+  { id: 'yogurt', name: 'Йогурт натуральный', cal: 66, protein: 5, fat: 3, carbs: 4, category: 'dairy' },
+  { id: 'yogurt_greek', name: 'Греческий йогурт', cal: 97, protein: 9, fat: 5, carbs: 4, category: 'dairy' },
+  { id: 'yogurt_sweet', name: 'Йогурт сладкий', cal: 105, protein: 4, fat: 2.5, carbs: 15, category: 'dairy' },
+  { id: 'butter', name: 'Масло сливочное', cal: 717, protein: 0.5, fat: 81, carbs: 0.6, category: 'dairy' },
+  { id: 'cream', name: 'Сливки 20%', cal: 205, protein: 2.5, fat: 20, carbs: 4, category: 'dairy' },
+  { id: 'ryazhenka', name: 'Ряженка', cal: 67, protein: 3, fat: 4, carbs: 4, category: 'dairy' },
+  
+  // Крупы и гарниры
+  { id: 'rice', name: 'Рис (варёный)', cal: 130, protein: 2.7, fat: 0.3, carbs: 28, category: 'grains' },
+  { id: 'rice_brown', name: 'Рис бурый (варёный)', cal: 110, protein: 2.6, fat: 0.9, carbs: 23, category: 'grains' },
+  { id: 'buckwheat', name: 'Гречка (варёная)', cal: 110, protein: 4, fat: 1, carbs: 21, category: 'grains' },
+  { id: 'oatmeal', name: 'Овсянка (варёная)', cal: 88, protein: 3, fat: 1.7, carbs: 15, category: 'grains' },
+  { id: 'oatmeal_dry', name: 'Овсянка (сухая)', cal: 352, protein: 12, fat: 6, carbs: 60, category: 'grains' },
+  { id: 'pasta', name: 'Макароны (варёные)', cal: 131, protein: 5, fat: 1, carbs: 25, category: 'grains' },
+  { id: 'pasta_wholegrain', name: 'Макароны цельнозерн.', cal: 124, protein: 5, fat: 1, carbs: 24, category: 'grains' },
+  { id: 'potato', name: 'Картофель (варёный)', cal: 82, protein: 2, fat: 0.1, carbs: 17, category: 'grains' },
+  { id: 'potato_baked', name: 'Картофель запечённый', cal: 93, protein: 2, fat: 0.1, carbs: 21, category: 'grains' },
+  { id: 'potato_fried', name: 'Картошка жареная', cal: 192, protein: 3, fat: 9, carbs: 24, category: 'grains' },
+  { id: 'potato_mashed', name: 'Пюре картофельное', cal: 106, protein: 2, fat: 4, carbs: 15, category: 'grains' },
+  { id: 'bread_white', name: 'Хлеб белый', cal: 265, protein: 9, fat: 3, carbs: 49, category: 'grains' },
+  { id: 'bread_black', name: 'Хлеб чёрный', cal: 201, protein: 7, fat: 1, carbs: 40, category: 'grains' },
+  { id: 'bread_wholegrain', name: 'Хлеб цельнозерновой', cal: 247, protein: 10, fat: 4, carbs: 43, category: 'grains' },
+  { id: 'bulgur', name: 'Булгур (варёный)', cal: 83, protein: 3, fat: 0.2, carbs: 18, category: 'grains' },
+  { id: 'couscous', name: 'Кускус (варёный)', cal: 112, protein: 4, fat: 0.2, carbs: 23, category: 'grains' },
+  { id: 'quinoa', name: 'Киноа (варёная)', cal: 120, protein: 4, fat: 2, carbs: 21, category: 'grains' },
+  { id: 'pearl_barley', name: 'Перловка (варёная)', cal: 109, protein: 3, fat: 0.4, carbs: 22, category: 'grains' },
+  { id: 'millet', name: 'Пшено (варёное)', cal: 90, protein: 3, fat: 1, carbs: 17, category: 'grains' },
+  { id: 'lentils', name: 'Чечевица (варёная)', cal: 116, protein: 9, fat: 0.4, carbs: 20, category: 'grains' },
+  { id: 'beans', name: 'Фасоль (варёная)', cal: 127, protein: 9, fat: 0.5, carbs: 21, category: 'grains' },
+  { id: 'chickpeas', name: 'Нут (варёный)', cal: 164, protein: 9, fat: 3, carbs: 27, category: 'grains' },
+  { id: 'peas', name: 'Горох (варёный)', cal: 81, protein: 5, fat: 0.4, carbs: 14, category: 'grains' },
+  
+  // Овощи
+  { id: 'cucumber', name: 'Огурец', cal: 15, protein: 0.7, fat: 0.1, carbs: 3, category: 'vegetables' },
+  { id: 'tomato', name: 'Помидор', cal: 18, protein: 0.9, fat: 0.2, carbs: 4, category: 'vegetables' },
+  { id: 'cabbage', name: 'Капуста', cal: 25, protein: 1.3, fat: 0.1, carbs: 5, category: 'vegetables' },
+  { id: 'cabbage_beijing', name: 'Пекинская капуста', cal: 12, protein: 1, fat: 0.2, carbs: 2, category: 'vegetables' },
+  { id: 'carrot', name: 'Морковь', cal: 41, protein: 0.9, fat: 0.2, carbs: 10, category: 'vegetables' },
+  { id: 'onion', name: 'Лук', cal: 40, protein: 1.1, fat: 0.1, carbs: 9, category: 'vegetables' },
+  { id: 'pepper', name: 'Перец болгарский', cal: 27, protein: 1, fat: 0.1, carbs: 5, category: 'vegetables' },
+  { id: 'broccoli', name: 'Брокколи', cal: 34, protein: 2.8, fat: 0.4, carbs: 7, category: 'vegetables' },
+  { id: 'spinach', name: 'Шпинат', cal: 23, protein: 2.9, fat: 0.4, carbs: 3.6, category: 'vegetables' },
+  { id: 'zucchini', name: 'Кабачок', cal: 17, protein: 1, fat: 0.3, carbs: 3, category: 'vegetables' },
+  { id: 'eggplant', name: 'Баклажан', cal: 24, protein: 1, fat: 0.2, carbs: 5, category: 'vegetables' },
+  { id: 'beet', name: 'Свёкла', cal: 43, protein: 1.6, fat: 0.1, carbs: 10, category: 'vegetables' },
+  { id: 'mushrooms', name: 'Шампиньоны', cal: 22, protein: 3, fat: 0.3, carbs: 3, category: 'vegetables' },
+  { id: 'corn', name: 'Кукуруза', cal: 96, protein: 3, fat: 1.5, carbs: 21, category: 'vegetables' },
+  { id: 'green_peas', name: 'Зелёный горошек', cal: 81, protein: 5, fat: 0.4, carbs: 14, category: 'vegetables' },
+  { id: 'avocado', name: 'Авокадо', cal: 160, protein: 2, fat: 15, carbs: 9, category: 'vegetables' },
+  { id: 'celery', name: 'Сельдерей', cal: 16, protein: 0.7, fat: 0.2, carbs: 3, category: 'vegetables' },
+  { id: 'lettuce', name: 'Салат листовой', cal: 15, protein: 1.4, fat: 0.2, carbs: 2.9, category: 'vegetables' },
+  { id: 'radish', name: 'Редис', cal: 16, protein: 0.7, fat: 0.1, carbs: 3.4, category: 'vegetables' },
+  { id: 'garlic', name: 'Чеснок', cal: 149, protein: 6.4, fat: 0.5, carbs: 33, category: 'vegetables' },
+  
+  // Фрукты
+  { id: 'apple', name: 'Яблоко', cal: 52, protein: 0.3, fat: 0.2, carbs: 14, category: 'fruits' },
+  { id: 'banana', name: 'Банан', cal: 89, protein: 1.1, fat: 0.3, carbs: 23, category: 'fruits' },
+  { id: 'orange', name: 'Апельсин', cal: 47, protein: 0.9, fat: 0.1, carbs: 12, category: 'fruits' },
+  { id: 'grapes', name: 'Виноград', cal: 69, protein: 0.7, fat: 0.2, carbs: 18, category: 'fruits' },
+  { id: 'kiwi', name: 'Киви', cal: 61, protein: 1.1, fat: 0.5, carbs: 15, category: 'fruits' },
+  { id: 'pear', name: 'Груша', cal: 57, protein: 0.4, fat: 0.1, carbs: 15, category: 'fruits' },
+  { id: 'peach', name: 'Персик', cal: 39, protein: 0.9, fat: 0.3, carbs: 10, category: 'fruits' },
+  { id: 'plum', name: 'Слива', cal: 46, protein: 0.7, fat: 0.3, carbs: 11, category: 'fruits' },
+  { id: 'mango', name: 'Манго', cal: 60, protein: 0.8, fat: 0.4, carbs: 15, category: 'fruits' },
+  { id: 'pineapple', name: 'Ананас', cal: 50, protein: 0.5, fat: 0.1, carbs: 13, category: 'fruits' },
+  { id: 'watermelon', name: 'Арбуз', cal: 30, protein: 0.6, fat: 0.1, carbs: 8, category: 'fruits' },
+  { id: 'melon', name: 'Дыня', cal: 34, protein: 0.8, fat: 0.1, carbs: 8, category: 'fruits' },
+  { id: 'strawberry', name: 'Клубника', cal: 32, protein: 0.7, fat: 0.3, carbs: 8, category: 'fruits' },
+  { id: 'blueberry', name: 'Черника', cal: 57, protein: 0.7, fat: 0.3, carbs: 14, category: 'fruits' },
+  { id: 'raspberry', name: 'Малина', cal: 52, protein: 1.2, fat: 0.7, carbs: 12, category: 'fruits' },
+  { id: 'cherry', name: 'Вишня', cal: 50, protein: 1, fat: 0.3, carbs: 12, category: 'fruits' },
+  { id: 'grapefruit', name: 'Грейпфрут', cal: 42, protein: 0.8, fat: 0.1, carbs: 11, category: 'fruits' },
+  { id: 'pomegranate', name: 'Гранат', cal: 83, protein: 1.7, fat: 1.2, carbs: 19, category: 'fruits' },
+  { id: 'dried_apricots', name: 'Курага', cal: 241, protein: 3.4, fat: 0.5, carbs: 63, category: 'fruits' },
+  { id: 'dates', name: 'Финики', cal: 282, protein: 2.5, fat: 0.4, carbs: 75, category: 'fruits' },
+  { id: 'raisins', name: 'Изюм', cal: 299, protein: 3, fat: 0.5, carbs: 79, category: 'fruits' },
+  { id: 'prunes', name: 'Чернослив', cal: 240, protein: 2.2, fat: 0.4, carbs: 64, category: 'fruits' },
+  
+  // Орехи и семена
+  { id: 'almonds', name: 'Миндаль', cal: 579, protein: 21, fat: 50, carbs: 22, category: 'nuts' },
+  { id: 'walnuts', name: 'Грецкий орех', cal: 654, protein: 15, fat: 65, carbs: 14, category: 'nuts' },
+  { id: 'sunflower_seeds', name: 'Семечки подсолнуха', cal: 584, protein: 21, fat: 51, carbs: 20, category: 'nuts' },
+  { id: 'peanuts', name: 'Арахис', cal: 567, protein: 26, fat: 49, carbs: 16, category: 'nuts' },
+  { id: 'peanut_butter', name: 'Арахисовая паста', cal: 588, protein: 25, fat: 50, carbs: 20, category: 'nuts' },
+  { id: 'cashew', name: 'Кешью', cal: 553, protein: 18, fat: 44, carbs: 30, category: 'nuts' },
+  { id: 'hazelnuts', name: 'Фундук', cal: 628, protein: 15, fat: 61, carbs: 17, category: 'nuts' },
+  { id: 'pistachios', name: 'Фисташки', cal: 560, protein: 20, fat: 45, carbs: 28, category: 'nuts' },
+  { id: 'pumpkin_seeds', name: 'Тыквенные семечки', cal: 559, protein: 30, fat: 49, carbs: 11, category: 'nuts' },
+  { id: 'flax_seeds', name: 'Семена льна', cal: 534, protein: 18, fat: 42, carbs: 29, category: 'nuts' },
+  { id: 'chia_seeds', name: 'Семена чиа', cal: 486, protein: 17, fat: 31, carbs: 42, category: 'nuts' },
+  { id: 'sesame', name: 'Кунжут', cal: 573, protein: 18, fat: 50, carbs: 23, category: 'nuts' },
+  
+  // Готовые блюда (примерно)
+  { id: 'borsch', name: 'Борщ', cal: 49, protein: 2, fat: 2, carbs: 5, category: 'dishes' },
+  { id: 'soup_chicken', name: 'Суп куриный', cal: 36, protein: 4, fat: 1, carbs: 3, category: 'dishes' },
+  { id: 'soup_pea', name: 'Гороховый суп', cal: 66, protein: 4, fat: 2, carbs: 8, category: 'dishes' },
+  { id: 'pelmeni', name: 'Пельмени', cal: 275, protein: 12, fat: 13, carbs: 29, category: 'dishes' },
+  { id: 'vareniki', name: 'Вареники с картошкой', cal: 148, protein: 4, fat: 4, carbs: 23, category: 'dishes' },
+  { id: 'cutlet', name: 'Котлета', cal: 220, protein: 18, fat: 14, carbs: 6, category: 'dishes' },
+  { id: 'salad_olivier', name: 'Салат Оливье', cal: 198, protein: 5, fat: 16, carbs: 8, category: 'dishes' },
+  { id: 'salad_caesar', name: 'Салат Цезарь', cal: 160, protein: 10, fat: 10, carbs: 7, category: 'dishes' },
+  { id: 'salad_greek', name: 'Греческий салат', cal: 90, protein: 3, fat: 7, carbs: 4, category: 'dishes' },
+  { id: 'fried_egg', name: 'Яичница (2 яйца)', cal: 180, protein: 13, fat: 14, carbs: 1, category: 'dishes' },
+  { id: 'omelette', name: 'Омлет (2 яйца)', cal: 184, protein: 11, fat: 15, carbs: 2, category: 'dishes' },
+  { id: 'pilaf', name: 'Плов', cal: 150, protein: 5, fat: 6, carbs: 20, category: 'dishes' },
+  { id: 'pancakes', name: 'Блины', cal: 189, protein: 5, fat: 5, carbs: 32, category: 'dishes' },
+  { id: 'syrniki', name: 'Сырники', cal: 183, protein: 14, fat: 9, carbs: 12, category: 'dishes' },
+  { id: 'shawarma', name: 'Шаурма', cal: 180, protein: 9, fat: 10, carbs: 15, category: 'dishes' },
+  { id: 'pizza', name: 'Пицца', cal: 266, protein: 11, fat: 10, carbs: 33, category: 'dishes' },
+  { id: 'burger', name: 'Бургер', cal: 295, protein: 17, fat: 14, carbs: 24, category: 'dishes' },
+  { id: 'hot_dog', name: 'Хот-дог', cal: 290, protein: 10, fat: 15, carbs: 26, category: 'dishes' },
+  { id: 'french_fries', name: 'Картошка фри', cal: 312, protein: 3, fat: 15, carbs: 41, category: 'dishes' },
+  { id: 'doner', name: 'Донер', cal: 215, protein: 15, fat: 10, carbs: 18, category: 'dishes' },
+  { id: 'sushi_roll', name: 'Ролл (1 шт)', cal: 45, protein: 2, fat: 1, carbs: 8, category: 'dishes' },
+  { id: 'manti', name: 'Манты', cal: 208, protein: 10, fat: 10, carbs: 20, category: 'dishes' },
+  { id: 'khinkali', name: 'Хинкали', cal: 235, protein: 11, fat: 12, carbs: 22, category: 'dishes' },
+  
+  // Сладости и снеки
+  { id: 'chocolate', name: 'Шоколад молочный', cal: 535, protein: 7, fat: 30, carbs: 59, category: 'sweets' },
+  { id: 'chocolate_dark', name: 'Шоколад тёмный', cal: 546, protein: 6, fat: 35, carbs: 52, category: 'sweets' },
+  { id: 'cookie', name: 'Печенье', cal: 416, protein: 6, fat: 15, carbs: 66, category: 'sweets' },
+  { id: 'chips', name: 'Чипсы', cal: 536, protein: 7, fat: 35, carbs: 50, category: 'sweets' },
+  { id: 'ice_cream', name: 'Мороженое', cal: 207, protein: 4, fat: 11, carbs: 24, category: 'sweets' },
+  { id: 'sugar', name: 'Сахар', cal: 387, protein: 0, fat: 0, carbs: 100, category: 'sweets' },
+  { id: 'honey', name: 'Мёд', cal: 304, protein: 0.3, fat: 0, carbs: 82, category: 'sweets' },
+  { id: 'cake', name: 'Торт', cal: 350, protein: 5, fat: 15, carbs: 50, category: 'sweets' },
+  { id: 'croissant', name: 'Круассан', cal: 406, protein: 8, fat: 21, carbs: 45, category: 'sweets' },
+  { id: 'croissant_jam', name: 'Круассан с джемом', cal: 380, protein: 7, fat: 18, carbs: 50, category: 'sweets' },
+  { id: 'donut', name: 'Пончик', cal: 452, protein: 5, fat: 25, carbs: 51, category: 'sweets' },
+  { id: 'candy', name: 'Конфеты', cal: 380, protein: 2, fat: 10, carbs: 72, category: 'sweets' },
+  { id: 'marshmallow', name: 'Зефир', cal: 326, protein: 1, fat: 0.1, carbs: 79, category: 'sweets' },
+  { id: 'halva', name: 'Халва', cal: 516, protein: 11, fat: 29, carbs: 54, category: 'sweets' },
+  { id: 'jam', name: 'Варенье', cal: 280, protein: 0.4, fat: 0.2, carbs: 70, category: 'sweets' },
+  { id: 'protein_bar', name: 'Протеиновый батончик', cal: 380, protein: 20, fat: 14, carbs: 40, category: 'sweets' },
+  { id: 'granola_bar', name: 'Гранола батончик', cal: 450, protein: 8, fat: 18, carbs: 65, category: 'sweets' },
+  { id: 'popcorn', name: 'Попкорн', cal: 387, protein: 13, fat: 4, carbs: 78, category: 'sweets' },
+  { id: 'crackers', name: 'Крекеры', cal: 440, protein: 9, fat: 13, carbs: 71, category: 'sweets' },
+  
+  // Напитки
+  { id: 'juice_apple', name: 'Сок яблочный', cal: 46, protein: 0.1, fat: 0.1, carbs: 11, category: 'drinks' },
+  { id: 'juice_orange', name: 'Сок апельсиновый', cal: 45, protein: 0.7, fat: 0.2, carbs: 10, category: 'drinks' },
+  { id: 'cola', name: 'Кола', cal: 42, protein: 0, fat: 0, carbs: 11, category: 'drinks' },
+  { id: 'cola_zero', name: 'Кола Зеро', cal: 0, protein: 0, fat: 0, carbs: 0, category: 'drinks' },
+  { id: 'beer', name: 'Пиво', cal: 43, protein: 0.5, fat: 0, carbs: 4, category: 'drinks' },
+  { id: 'beer_dark', name: 'Пиво тёмное', cal: 48, protein: 0.5, fat: 0, carbs: 5, category: 'drinks' },
+  { id: 'wine_red', name: 'Вино красное', cal: 85, protein: 0.1, fat: 0, carbs: 3, category: 'drinks' },
+  { id: 'wine_white', name: 'Вино белое', cal: 82, protein: 0.1, fat: 0, carbs: 3, category: 'drinks' },
+  { id: 'vodka', name: 'Водка', cal: 235, protein: 0, fat: 0, carbs: 0, category: 'drinks' },
+  { id: 'coffee_milk', name: 'Кофе с молоком', cal: 58, protein: 1, fat: 2, carbs: 8, category: 'drinks' },
+  { id: 'coffee_black', name: 'Кофе чёрный', cal: 2, protein: 0.1, fat: 0, carbs: 0.3, category: 'drinks' },
+  { id: 'latte', name: 'Латте', cal: 130, protein: 6, fat: 5, carbs: 14, category: 'drinks' },
+  { id: 'cappuccino', name: 'Капучино', cal: 80, protein: 4, fat: 3, carbs: 8, category: 'drinks' },
+  { id: 'tea_black', name: 'Чай чёрный', cal: 1, protein: 0, fat: 0, carbs: 0.3, category: 'drinks' },
+  { id: 'tea_green', name: 'Чай зелёный', cal: 0, protein: 0, fat: 0, carbs: 0, category: 'drinks' },
+  { id: 'smoothie', name: 'Смузи фруктовый', cal: 70, protein: 1, fat: 0.5, carbs: 16, category: 'drinks' },
+  { id: 'protein_shake', name: 'Протеиновый коктейль', cal: 120, protein: 24, fat: 2, carbs: 3, category: 'drinks' },
+  { id: 'compote', name: 'Компот', cal: 60, protein: 0.2, fat: 0, carbs: 15, category: 'drinks' },
+  { id: 'kvass', name: 'Квас', cal: 27, protein: 0.2, fat: 0, carbs: 5, category: 'drinks' },
+  
+  // Масла и соусы
+  { id: 'oil_sunflower', name: 'Масло подсолнечное', cal: 899, protein: 0, fat: 99.9, carbs: 0, category: 'other' },
+  { id: 'oil_olive', name: 'Масло оливковое', cal: 884, protein: 0, fat: 100, carbs: 0, category: 'other' },
+  { id: 'oil_coconut', name: 'Масло кокосовое', cal: 862, protein: 0, fat: 100, carbs: 0, category: 'other' },
+  { id: 'mayonnaise', name: 'Майонез', cal: 680, protein: 1, fat: 75, carbs: 2.6, category: 'other' },
+  { id: 'mayonnaise_light', name: 'Майонез лёгкий', cal: 260, protein: 1, fat: 25, carbs: 6, category: 'other' },
+  { id: 'ketchup', name: 'Кетчуп', cal: 112, protein: 1.8, fat: 0.2, carbs: 26, category: 'other' },
+  { id: 'mustard', name: 'Горчица', cal: 66, protein: 4, fat: 3, carbs: 6, category: 'other' },
+  { id: 'soy_sauce', name: 'Соевый соус', cal: 53, protein: 5, fat: 0, carbs: 6, category: 'other' },
+  { id: 'hummus', name: 'Хумус', cal: 166, protein: 8, fat: 10, carbs: 14, category: 'other' },
+  { id: 'tahini', name: 'Тахини', cal: 595, protein: 17, fat: 54, carbs: 21, category: 'other' },
+  { id: 'tomato_paste', name: 'Томатная паста', cal: 82, protein: 4, fat: 0.5, carbs: 18, category: 'other' },
+  
+  // Спортивное питание
+  { id: 'whey_protein', name: 'Сывороточный протеин', cal: 380, protein: 80, fat: 5, carbs: 8, category: 'other' },
+  { id: 'casein', name: 'Казеин', cal: 360, protein: 75, fat: 3, carbs: 10, category: 'other' },
+  { id: 'bcaa', name: 'BCAA (порция)', cal: 20, protein: 5, fat: 0, carbs: 0, category: 'other' },
+  { id: 'creatine', name: 'Креатин (порция)', cal: 0, protein: 0, fat: 0, carbs: 0, category: 'other' },
+];
+
+const FOOD_CATEGORIES = {
+  'meat': '🥩 Мясо',
+  'fish': '🐟 Рыба',
+  'dairy': '🥛 Молочка',
+  'grains': '🍚 Крупы и гарниры',
+  'vegetables': '🥬 Овощи',
+  'fruits': '🍎 Фрукты',
+  'nuts': '🥜 Орехи',
+  'dishes': '🍲 Готовые блюда',
+  'sweets': '🍫 Сладости',
+  'drinks': '🥤 Напитки',
+  'other': '🫒 Прочее',
+  'custom': '📝 Своё'
+};
+
+const MEAL_TYPES = {
+  'breakfast': { label: 'Завтрак', icon: '🌅', order: 1 },
+  'lunch': { label: 'Обед', icon: '☀️', order: 2 },
+  'dinner': { label: 'Ужин', icon: '🌙', order: 3 },
+  'snack': { label: 'Перекус', icon: '🍪', order: 4 }
+};
+
+// Упражнения
+const DEFAULT_EXERCISES = [
+  { id: 'running', name: 'Бег на месте', type: 'time', unit: 'сек', defaultTarget: 60, calPerUnit: 0.2, icon: '🏃' },
+  { id: 'plank', name: 'Планка', type: 'time', unit: 'сек', defaultTarget: 30, calPerUnit: 0.5, icon: '🧘' },
+  { id: 'squats', name: 'Приседания', type: 'reps', unit: 'раз', defaultTarget: 10, calPerUnit: 1, icon: '🏋️' },
+  { id: 'pushups', name: 'Отжимания', type: 'reps', unit: 'раз', defaultTarget: 5, calPerUnit: 0.8, icon: '💪' },
+  { id: 'crunches', name: 'Скручивания', type: 'reps', unit: 'раз', defaultTarget: 10, calPerUnit: 0.8, icon: '🔄' },
+  { id: 'leg_raises', name: 'Подъём ног', type: 'reps', unit: 'раз', defaultTarget: 10, calPerUnit: 0.8, icon: '🦵' },
+  { id: 'pullups', name: 'Подтягивания', type: 'reps', unit: 'раз', defaultTarget: 1, calPerUnit: 1.2, icon: '🦾' },
+  { id: 'burpees', name: 'Берпи', type: 'reps', unit: 'раз', defaultTarget: 3, calPerUnit: 1.5, icon: '🔥' },
+];
+
+const DEFAULT_DATA = {
+  days: {},
+  customFoods: [],
+  exercises: DEFAULT_EXERCISES,
+  userStats: USER_STATS,
+  settings: { waterGoal: 8 },
+  trainingPlan: {
+    enabled: false,
+    startDate: null,
+    currentTargets: {},
+    history: {}
+  }
+};
+
+// Utils
+const formatNum = (n) => Math.round(n);
+const formatDate = (dateStr) => {
+  const d = new Date(dateStr);
+  return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
+};
+
+// Components
+const Input = ({ label, ...props }) => (
+  <div style={{ marginBottom: '12px' }}>
+    {label && <label style={{ display: 'block', marginBottom: '4px', fontSize: '12px', color: '#9ca3af', fontWeight: '500' }}>{label}</label>}
+    <input {...props} style={{ width: '100%', padding: '10px 14px', backgroundColor: '#1f1f1f', border: '1px solid #333', borderRadius: '8px', color: '#e5e5e5', fontSize: '14px', outline: 'none', ...props.style }} />
+  </div>
+);
+
+const Button = ({ variant = 'primary', children, ...props }) => {
+  const styles = {
+    primary: { backgroundColor: '#3b82f6', color: '#fff', border: 'none' },
+    secondary: { backgroundColor: '#262626', color: '#e5e5e5', border: '1px solid #404040' },
+    danger: { backgroundColor: '#7f1d1d', color: '#fca5a5', border: 'none' },
+    success: { backgroundColor: '#065f46', color: '#34d399', border: 'none' }
+  };
+  return <button {...props} style={{ padding: '10px 20px', borderRadius: '8px', fontSize: '14px', fontWeight: '500', cursor: 'pointer', transition: 'all 0.2s', ...styles[variant], ...props.style }}>{children}</button>;
+};
+
+const Modal = ({ isOpen, onClose, title, children }) => {
+  if (!isOpen) return null;
+  return (
+    <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.85)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '20px' }} onClick={onClose}>
+      <div style={{ backgroundColor: '#171717', borderRadius: '16px', border: '1px solid #333', width: '100%', maxWidth: '500px', maxHeight: '85vh', overflow: 'auto' }} onClick={e => e.stopPropagation()}>
+        <div style={{ padding: '20px 24px', borderBottom: '1px solid #262626', display: 'flex', justifyContent: 'space-between', alignItems: 'center', position: 'sticky', top: 0, backgroundColor: '#171717', zIndex: 1 }}>
+          <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '600' }}>{title}</h3>
+          <button onClick={onClose} style={{ background: 'none', border: 'none', color: '#6b7280', fontSize: '24px', cursor: 'pointer', padding: '4px', lineHeight: 1 }}>×</button>
+        </div>
+        <div style={{ padding: '24px' }}>{children}</div>
+      </div>
+    </div>
+  );
+};
+
+const ProgressRing = ({ value, max, size = 120, color = '#3b82f6', label, sub }) => {
+  const percent = Math.min(100, (value / max) * 100);
+  const strokeWidth = 8;
+  const radius = (size - strokeWidth) / 2;
+  const circumference = radius * 2 * Math.PI;
+  const offset = circumference - (percent / 100) * circumference;
+  
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+      <svg width={size} height={size} style={{ transform: 'rotate(-90deg)' }}>
+        <circle cx={size/2} cy={size/2} r={radius} fill="none" stroke="#262626" strokeWidth={strokeWidth} />
+        <circle cx={size/2} cy={size/2} r={radius} fill="none" stroke={percent > 100 ? '#ef4444' : color} strokeWidth={strokeWidth} strokeDasharray={circumference} strokeDashoffset={offset} strokeLinecap="round" style={{ transition: 'stroke-dashoffset 0.5s' }} />
+      </svg>
+      <div style={{ marginTop: '-75px', textAlign: 'center', marginBottom: '35px' }}>
+        <div style={{ fontSize: '24px', fontWeight: '700', color: percent > 100 ? '#ef4444' : '#e5e5e5' }}>{formatNum(value)}</div>
+        <div style={{ fontSize: '12px', color: '#6b7280' }}>/ {max}</div>
+      </div>
+      {label && <div style={{ fontSize: '13px', color: '#9ca3af', marginTop: '4px' }}>{label}</div>}
+      {sub && <div style={{ fontSize: '11px', color: '#525252' }}>{sub}</div>}
+    </div>
+  );
+};
+
+// Mini Chart Component
+const MiniChart = ({ data, dataKey, color, height = 100, showLabels = true }) => {
+  if (!data || data.length === 0) return <div style={{ height, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#525252' }}>Нет данных</div>;
+  
+  const values = data.map(d => d[dataKey] || 0);
+  const max = Math.max(...values, 1);
+  const min = Math.min(...values);
+  const range = max - min || 1;
+  
+  const padding = 20;
+  const chartWidth = data.length * 40;
+  const chartHeight = height - (showLabels ? 30 : 0);
+  
+  const points = data.map((d, i) => {
+    const x = padding + (i / (data.length - 1 || 1)) * (chartWidth - padding * 2);
+    const y = chartHeight - padding - ((d[dataKey] - min) / range) * (chartHeight - padding * 2);
+    return { x, y, value: d[dataKey], label: d.label };
+  });
+  
+  const pathD = points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
+  
+  return (
+    <div style={{ overflowX: 'auto' }}>
+      <svg width={chartWidth} height={height} style={{ display: 'block' }}>
+        {/* Grid lines */}
+        {[0, 0.5, 1].map(ratio => {
+          const y = padding + ratio * (chartHeight - padding * 2);
+          return <line key={ratio} x1={padding} y1={y} x2={chartWidth - padding} y2={y} stroke="#262626" strokeDasharray="4" />;
+        })}
+        
+        {/* Line */}
+        <path d={pathD} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        
+        {/* Points */}
+        {points.map((p, i) => (
+          <g key={i}>
+            <circle cx={p.x} cy={p.y} r="4" fill={color} />
+            {showLabels && (
+              <text x={p.x} y={height - 5} textAnchor="middle" fill="#6b7280" fontSize="10">
+                {p.label}
+              </text>
+            )}
+          </g>
+        ))}
+      </svg>
+    </div>
+  );
+};
+
+// Bar Chart Component
+const BarChart = ({ data, dataKey, color, height = 120, goal }) => {
+  if (!data || data.length === 0) return <div style={{ height, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#525252' }}>Нет данных</div>;
+  
+  const values = data.map(d => d[dataKey] || 0);
+  const max = Math.max(...values, goal || 1);
+  
+  return (
+    <div style={{ display: 'flex', alignItems: 'flex-end', gap: '4px', height, padding: '10px 0' }}>
+      {data.map((d, i) => {
+        const value = d[dataKey] || 0;
+        const barHeight = (value / max) * (height - 40);
+        const isOverGoal = goal && value > goal;
+        return (
+          <div key={i} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
+            <div style={{ fontSize: '10px', color: '#6b7280' }}>{formatNum(value)}</div>
+            <div 
+              style={{ 
+                width: '100%', 
+                height: barHeight, 
+                backgroundColor: isOverGoal ? '#ef4444' : color,
+                borderRadius: '4px 4px 0 0',
+                minHeight: '4px',
+                transition: 'height 0.3s'
+              }} 
+            />
+            <div style={{ fontSize: '10px', color: '#525252' }}>{d.label}</div>
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+// Statistics Tab Component
+function StatisticsTab({ data, userStats }) {
+  const [period, setPeriod] = useState('week'); // 'week' | 'month'
+  const [selectedExercise, setSelectedExercise] = useState(null);
+  
+  const stats = useMemo(() => {
+    const today = new Date();
+    const days = period === 'week' ? 7 : 30;
+    const startDate = new Date(today);
+    startDate.setDate(startDate.getDate() - days + 1);
+    
+    const dailyData = [];
+    const weightData = [];
+    const exerciseData = {}; // { exerciseId: [{ date, value, label }] }
+    
+    // Initialize exercise data for all exercises
+    (data.exercises || []).forEach(ex => {
+      exerciseData[ex.id] = [];
+    });
+    
+    for (let i = 0; i < days; i++) {
+      const d = new Date(startDate);
+      d.setDate(d.getDate() + i);
+      const dateStr = d.toISOString().split('T')[0];
+      const dayData = data.days[dateStr];
+      
+      const foodCal = dayData?.food?.reduce((sum, f) => sum + f.totalCal, 0) || 0;
+      const exerciseCal = dayData?.exercises?.reduce((sum, e) => sum + Math.round((e.value || 0) * (e.calPerUnit || 0.5)), 0) || 0;
+      const braceletCal = dayData?.braceletCalories || 0;
+      const totalExpense = userStats.tdee + exerciseCal + braceletCal;
+      const deficit = totalExpense - foodCal;
+      
+      dailyData.push({
+        date: dateStr,
+        label: formatDate(dateStr),
+        eaten: foodCal,
+        expense: totalExpense,
+        deficit,
+        protein: dayData?.food?.reduce((sum, f) => sum + f.totalProtein, 0) || 0,
+        fat: dayData?.food?.reduce((sum, f) => sum + f.totalFat, 0) || 0,
+        carbs: dayData?.food?.reduce((sum, f) => sum + f.totalCarbs, 0) || 0,
+        water: dayData?.water || 0,
+        hasData: foodCal > 0
+      });
+      
+      // Collect exercise data
+      (dayData?.exercises || []).forEach(ex => {
+        if (ex.value > 0 && exerciseData[ex.id]) {
+          exerciseData[ex.id].push({
+            date: dateStr,
+            label: formatDate(dateStr),
+            value: ex.value
+          });
+        }
+      });
+      
+      if (dayData?.weight) {
+        weightData.push({
+          date: dateStr,
+          label: formatDate(dateStr),
+          weight: dayData.weight
+        });
+      }
+    }
+    
+    const daysWithData = dailyData.filter(d => d.hasData);
+    const avgEaten = daysWithData.length > 0 ? daysWithData.reduce((sum, d) => sum + d.eaten, 0) / daysWithData.length : 0;
+    const avgDeficit = daysWithData.length > 0 ? daysWithData.reduce((sum, d) => sum + d.deficit, 0) / daysWithData.length : 0;
+    const avgProtein = daysWithData.length > 0 ? daysWithData.reduce((sum, d) => sum + d.protein, 0) / daysWithData.length : 0;
+    const avgFat = daysWithData.length > 0 ? daysWithData.reduce((sum, d) => sum + d.fat, 0) / daysWithData.length : 0;
+    const avgCarbs = daysWithData.length > 0 ? daysWithData.reduce((sum, d) => sum + d.carbs, 0) / daysWithData.length : 0;
+    const totalDeficit = daysWithData.reduce((sum, d) => sum + d.deficit, 0);
+    
+    // Weight change
+    const firstWeight = weightData.length > 0 ? weightData[0].weight : null;
+    const lastWeight = weightData.length > 0 ? weightData[weightData.length - 1].weight : null;
+    const weightChange = firstWeight && lastWeight ? lastWeight - firstWeight : null;
+    
+    // Forecast (1 kg = ~7700 kcal)
+    const monthlyDeficit = avgDeficit * 30;
+    const forecastWeightLoss = monthlyDeficit / 7700;
+    
+    return {
+      dailyData,
+      weightData,
+      exerciseData,
+      avgEaten: Math.round(avgEaten),
+      avgDeficit: Math.round(avgDeficit),
+      avgProtein: Math.round(avgProtein),
+      avgFat: Math.round(avgFat),
+      avgCarbs: Math.round(avgCarbs),
+      totalDeficit: Math.round(totalDeficit),
+      daysTracked: daysWithData.length,
+      weightChange,
+      forecastWeightLoss: Math.round(forecastWeightLoss * 10) / 10,
+      currentWeight: lastWeight
+    };
+  }, [data.days, data.exercises, userStats, period]);
+  
+  return (
+    <div>
+      {/* Period Selector */}
+      <div style={{ display: 'flex', gap: '8px', marginBottom: '24px' }}>
+        <button
+          onClick={() => setPeriod('week')}
+          style={{
+            flex: 1,
+            padding: '12px',
+            backgroundColor: period === 'week' ? '#3b82f6' : '#1f1f1f',
+            border: 'none',
+            borderRadius: '8px',
+            color: period === 'week' ? '#fff' : '#9ca3af',
+            fontSize: '14px',
+            fontWeight: '500',
+            cursor: 'pointer'
+          }}
+        >
+          Неделя
+        </button>
+        <button
+          onClick={() => setPeriod('month')}
+          style={{
+            flex: 1,
+            padding: '12px',
+            backgroundColor: period === 'month' ? '#3b82f6' : '#1f1f1f',
+            border: 'none',
+            borderRadius: '8px',
+            color: period === 'month' ? '#fff' : '#9ca3af',
+            fontSize: '14px',
+            fontWeight: '500',
+            cursor: 'pointer'
+          }}
+        >
+          Месяц
+        </button>
+      </div>
+      
+      {/* Summary Cards */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '12px', marginBottom: '24px' }}>
+        <div style={{ padding: '16px', backgroundColor: '#141414', borderRadius: '12px', border: '1px solid #1f1f1f' }}>
+          <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '4px' }}>Среднее потребление</div>
+          <div style={{ fontSize: '24px', fontWeight: '700', color: '#f97316' }}>{stats.avgEaten}</div>
+          <div style={{ fontSize: '11px', color: '#525252' }}>ккал/день</div>
+        </div>
+        <div style={{ padding: '16px', backgroundColor: stats.avgDeficit > 0 ? '#052e16' : '#450a0a', borderRadius: '12px', border: `1px solid ${stats.avgDeficit > 0 ? '#166534' : '#7f1d1d'}` }}>
+          <div style={{ fontSize: '12px', color: stats.avgDeficit > 0 ? '#86efac' : '#fca5a5', marginBottom: '4px' }}>Средний дефицит</div>
+          <div style={{ fontSize: '24px', fontWeight: '700', color: stats.avgDeficit > 0 ? '#34d399' : '#f87171' }}>
+            {stats.avgDeficit > 0 ? '-' : '+'}{Math.abs(stats.avgDeficit)}
+          </div>
+          <div style={{ fontSize: '11px', color: '#525252' }}>ккал/день</div>
+        </div>
+      </div>
+      
+      {/* Weight Chart */}
+      {stats.weightData.length > 1 && (
+        <div style={{ backgroundColor: '#141414', borderRadius: '12px', padding: '20px', marginBottom: '24px', border: '1px solid #1f1f1f' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+            <h3 style={{ fontSize: '14px', fontWeight: '600' }}>⚖️ Динамика веса</h3>
+            {stats.weightChange !== null && (
+              <span style={{ 
+                fontSize: '14px', 
+                fontWeight: '600', 
+                color: stats.weightChange < 0 ? '#34d399' : stats.weightChange > 0 ? '#f87171' : '#6b7280' 
+              }}>
+                {stats.weightChange > 0 ? '+' : ''}{stats.weightChange.toFixed(1)} кг
+              </span>
+            )}
+          </div>
+          <MiniChart data={stats.weightData} dataKey="weight" color="#8b5cf6" height={120} />
+        </div>
+      )}
+      
+      {/* Calories Chart */}
+      <div style={{ backgroundColor: '#141414', borderRadius: '12px', padding: '20px', marginBottom: '24px', border: '1px solid #1f1f1f' }}>
+        <h3 style={{ fontSize: '14px', fontWeight: '600', marginBottom: '16px' }}>🔥 Калории по дням</h3>
+        <BarChart 
+          data={stats.dailyData.slice(-7)} 
+          dataKey="eaten" 
+          color="#f97316" 
+          height={140}
+          goal={userStats.goal}
+        />
+        <div style={{ fontSize: '11px', color: '#525252', textAlign: 'center', marginTop: '8px' }}>
+          Красный = превышение цели ({userStats.goal} ккал)
+        </div>
+      </div>
+      
+      {/* Deficit Chart */}
+      <div style={{ backgroundColor: '#141414', borderRadius: '12px', padding: '20px', marginBottom: '24px', border: '1px solid #1f1f1f' }}>
+        <h3 style={{ fontSize: '14px', fontWeight: '600', marginBottom: '16px' }}>📉 Дефицит по дням</h3>
+        <div style={{ display: 'flex', alignItems: 'flex-end', gap: '4px', height: '120px', padding: '10px 0' }}>
+          {stats.dailyData.slice(-7).map((d, i) => {
+            const maxAbs = Math.max(...stats.dailyData.slice(-7).map(x => Math.abs(x.deficit)), 500);
+            const barHeight = Math.abs(d.deficit) / maxAbs * 60;
+            const isDeficit = d.deficit > 0;
+            return (
+              <div key={i} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end', height: '100%' }}>
+                <div style={{ fontSize: '10px', color: '#6b7280', marginBottom: '4px' }}>
+                  {isDeficit ? '-' : '+'}{Math.abs(formatNum(d.deficit))}
+                </div>
+                <div style={{ 
+                  width: '100%',
+                  height: barHeight,
+                  backgroundColor: isDeficit ? '#22c55e' : '#ef4444',
+                  borderRadius: '4px',
+                  minHeight: d.hasData ? '4px' : '0'
+                }} />
+                <div style={{ fontSize: '10px', color: '#525252', marginTop: '8px' }}>{d.label}</div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      
+      {/* Average Macros */}
+      <div style={{ backgroundColor: '#141414', borderRadius: '12px', padding: '20px', marginBottom: '24px', border: '1px solid #1f1f1f' }}>
+        <h3 style={{ fontSize: '14px', fontWeight: '600', marginBottom: '16px' }}>🥗 Среднее БЖУ в день</h3>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px' }}>
+          <div style={{ textAlign: 'center' }}>
+            <div style={{ fontSize: '24px', fontWeight: '700', color: '#ef4444' }}>{stats.avgProtein}г</div>
+            <div style={{ fontSize: '12px', color: '#6b7280' }}>Белки</div>
+          </div>
+          <div style={{ textAlign: 'center' }}>
+            <div style={{ fontSize: '24px', fontWeight: '700', color: '#eab308' }}>{stats.avgFat}г</div>
+            <div style={{ fontSize: '12px', color: '#6b7280' }}>Жиры</div>
+          </div>
+          <div style={{ textAlign: 'center' }}>
+            <div style={{ fontSize: '24px', fontWeight: '700', color: '#22c55e' }}>{stats.avgCarbs}г</div>
+            <div style={{ fontSize: '12px', color: '#6b7280' }}>Углеводы</div>
+          </div>
+        </div>
+      </div>
+      
+      {/* Exercise Progress Chart */}
+      {data.exercises && data.exercises.length > 0 && (
+        <div style={{ backgroundColor: '#141414', borderRadius: '12px', padding: '20px', marginBottom: '24px', border: '1px solid #1f1f1f' }}>
+          <h3 style={{ fontSize: '14px', fontWeight: '600', marginBottom: '16px' }}>💪 Динамика упражнений</h3>
+          
+          {/* Exercise selector */}
+          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '16px' }}>
+            {data.exercises.map(ex => {
+              const exData = stats.exerciseData[ex.id] || [];
+              const hasData = exData.length > 0;
+              return (
+                <button
+                  key={ex.id}
+                  onClick={() => setSelectedExercise(selectedExercise === ex.id ? null : ex.id)}
+                  style={{ 
+                    padding: '8px 12px', 
+                    backgroundColor: selectedExercise === ex.id ? '#3b82f6' : hasData ? '#1f1f1f' : '#0f0f0f', 
+                    border: 'none', 
+                    borderRadius: '6px', 
+                    color: selectedExercise === ex.id ? '#fff' : hasData ? '#e5e5e5' : '#525252', 
+                    fontSize: '12px', 
+                    cursor: hasData ? 'pointer' : 'default',
+                    opacity: hasData ? 1 : 0.5
+                  }}
+                  disabled={!hasData}
+                >
+                  {ex.icon} {ex.name}
+                </button>
+              );
+            })}
+          </div>
+          
+          {/* Chart for selected exercise */}
+          {selectedExercise && stats.exerciseData[selectedExercise]?.length > 1 && (() => {
+            const exData = stats.exerciseData[selectedExercise];
+            const exercise = data.exercises.find(e => e.id === selectedExercise);
+            return (
+              <div>
+                <MiniChart 
+                  data={exData} 
+                  dataKey="value" 
+                  color="#22c55e" 
+                  height={120}
+                  showLabels={true}
+                />
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '12px', fontSize: '12px', color: '#6b7280' }}>
+                  <span>Первый: {exData[0]?.value} {exercise?.unit}</span>
+                  <span>Последний: {exData[exData.length - 1]?.value} {exercise?.unit}</span>
+                  <span style={{ color: exData[exData.length - 1]?.value > exData[0]?.value ? '#34d399' : '#f87171' }}>
+                    {exData[exData.length - 1]?.value > exData[0]?.value ? '📈' : '📉'} 
+                    {Math.abs(exData[exData.length - 1]?.value - exData[0]?.value)} {exercise?.unit}
+                  </span>
+                </div>
+              </div>
+            );
+          })()}
+          
+          {!selectedExercise && (
+            <div style={{ color: '#525252', fontSize: '13px', textAlign: 'center', padding: '20px' }}>
+              Выбери упражнение чтобы увидеть динамику
+            </div>
+          )}
+        </div>
+      )}
+      
+      {/* Forecast */}
+      <div style={{ backgroundColor: '#1e1b4b', borderRadius: '12px', padding: '20px', border: '1px solid #312e81' }}>
+        <h3 style={{ fontSize: '14px', fontWeight: '600', marginBottom: '12px' }}>🔮 Прогноз</h3>
+        <div style={{ fontSize: '13px', color: '#a5b4fc', lineHeight: '1.6' }}>
+          {stats.avgDeficit > 0 ? (
+            <>
+              <p>При текущем среднем дефиците <strong>{stats.avgDeficit} ккал/день</strong>:</p>
+              <p style={{ fontSize: '20px', fontWeight: '700', color: '#818cf8', margin: '12px 0' }}>
+                ≈ {stats.forecastWeightLoss > 0 ? '-' : '+'}{Math.abs(stats.forecastWeightLoss)} кг за месяц
+              </p>
+              {stats.currentWeight && (
+                <p style={{ color: '#6b7280' }}>
+                  Через месяц: ~{(stats.currentWeight - stats.forecastWeightLoss).toFixed(1)} кг
+                </p>
+              )}
+            </>
+          ) : (
+            <p>Для прогноза нужен дефицит калорий. Сейчас в среднем профицит {Math.abs(stats.avgDeficit)} ккал/день.</p>
+          )}
+        </div>
+        <div style={{ fontSize: '11px', color: '#525252', marginTop: '12px' }}>
+          * Расчёт приблизительный (1 кг ≈ 7700 ккал)
+        </div>
+      </div>
+      
+      {/* Info */}
+      <div style={{ marginTop: '24px', padding: '16px', backgroundColor: '#1f1f1f', borderRadius: '12px' }}>
+        <div style={{ fontSize: '12px', color: '#6b7280' }}>
+          📊 Отслеживается дней: <strong>{stats.daysTracked}</strong> из {period === 'week' ? '7' : '30'}
+        </div>
+        <div style={{ fontSize: '12px', color: '#6b7280', marginTop: '4px' }}>
+          📈 Взвешиваний: <strong>{stats.weightData.length}</strong>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Food Entry Component
+function FoodEntry({ entry, onUpdate, onRemove, onUpdateMeal }) {
+  const [editing, setEditing] = useState(false);
+  const [grams, setGrams] = useState(entry.grams);
+  const [mealType, setMealType] = useState(entry.mealType || 'snack');
+
+  const handleSave = () => {
+    if (grams !== entry.grams && grams > 0) {
+      onUpdate(grams);
+    }
+    if (mealType !== entry.mealType && onUpdateMeal) {
+      onUpdateMeal(mealType);
+    }
+    setEditing(false);
+  };
+
+  const mealInfo = MEAL_TYPES[entry.mealType] || MEAL_TYPES.snack;
+
+  if (editing) {
+    return (
+      <div style={{ padding: '12px', backgroundColor: '#1f1f1f', borderRadius: '8px', border: '1px solid #3b82f6' }}>
+        <div style={{ fontSize: '14px', fontWeight: '500', marginBottom: '10px' }}>{entry.name}</div>
+        
+        {/* Meal Type Selector */}
+        <div style={{ display: 'flex', gap: '6px', marginBottom: '10px' }}>
+          {Object.entries(MEAL_TYPES).map(([key, val]) => (
+            <button 
+              key={key}
+              onClick={() => setMealType(key)}
+              style={{ flex: 1, padding: '6px', backgroundColor: mealType === key ? '#3b82f6' : '#262626', border: 'none', borderRadius: '6px', color: mealType === key ? '#fff' : '#9ca3af', fontSize: '11px', cursor: 'pointer' }}
+            >
+              {val.icon} {val.label}
+            </button>
+          ))}
+        </div>
+        
+        {/* Grams Selector */}
+        <div style={{ display: 'flex', gap: '8px', marginBottom: '10px' }}>
+          {[50, 100, 150, 200].map(g => (
+            <button 
+              key={g}
+              onClick={() => setGrams(g)}
+              style={{ flex: 1, padding: '6px', backgroundColor: grams === g ? '#22c55e' : '#262626', border: 'none', borderRadius: '6px', color: grams === g ? '#fff' : '#9ca3af', fontSize: '12px', cursor: 'pointer' }}
+            >
+              {g}г
+            </button>
+          ))}
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <input 
+            type="number" 
+            value={grams} 
+            onChange={e => setGrams(parseInt(e.target.value) || 0)}
+            style={{ flex: 1, padding: '8px', backgroundColor: '#262626', border: '1px solid #333', borderRadius: '6px', color: '#e5e5e5', fontSize: '14px' }}
+            autoFocus
+          />
+          <span style={{ color: '#6b7280', fontSize: '13px' }}>г</span>
+          <button onClick={handleSave} style={{ padding: '8px 16px', backgroundColor: '#22c55e', border: 'none', borderRadius: '6px', color: '#fff', fontSize: '13px', cursor: 'pointer' }}>✓</button>
+          <button onClick={() => { setGrams(entry.grams); setMealType(entry.mealType || 'snack'); setEditing(false); }} style={{ padding: '8px 12px', backgroundColor: '#262626', border: 'none', borderRadius: '6px', color: '#9ca3af', fontSize: '13px', cursor: 'pointer' }}>✕</button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div 
+      style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '12px', backgroundColor: '#1a1a1a', borderRadius: '8px', cursor: 'pointer' }}
+      onClick={() => setEditing(true)}
+    >
+      <span style={{ fontSize: '16px' }} title={mealInfo.label}>{mealInfo.icon}</span>
+      <div style={{ flex: 1 }}>
+        <div style={{ fontSize: '14px', fontWeight: '500' }}>{entry.name}</div>
+        <div style={{ fontSize: '12px', color: '#6b7280' }}>{entry.grams}г • Б:{entry.totalProtein} Ж:{entry.totalFat} У:{entry.totalCarbs}{entry.time && <span style={{ marginLeft: '8px', color: '#525252' }}>• {entry.time}</span>}</div>
+      </div>
+      <div style={{ fontSize: '14px', fontWeight: '600', color: '#f97316' }}>{entry.totalCal} ккал</div>
+      <button onClick={(e) => { e.stopPropagation(); onRemove(); }} style={{ background: 'none', border: 'none', color: '#6b7280', cursor: 'pointer', fontSize: '18px' }}>×</button>
+    </div>
+  );
+}
+
+// Food Item Component
+function FoodItem({ food, onAdd, highlight }) {
+  const [grams, setGrams] = useState(100);
+  const [expanded, setExpanded] = useState(false);
+
+  const calculated = {
+    cal: Math.round(food.cal * grams / 100),
+    protein: Math.round(food.protein * grams / 100 * 10) / 10,
+    fat: Math.round(food.fat * grams / 100 * 10) / 10,
+    carbs: Math.round(food.carbs * grams / 100 * 10) / 10
+  };
+
+  return (
+    <div style={{ marginBottom: '8px' }}>
+      <div 
+        onClick={() => setExpanded(!expanded)}
+        style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '12px', backgroundColor: '#1a1a1a', borderRadius: expanded ? '8px 8px 0 0' : '8px', cursor: 'pointer' }}
+      >
+        <div style={{ flex: 1 }}>
+          <div style={{ fontSize: '14px', fontWeight: '500' }}>{food.name}</div>
+          <div style={{ fontSize: '12px', color: '#6b7280', display: 'flex', gap: '8px', marginTop: '2px' }}>
+            <span style={{ color: highlight === 'protein' ? '#ef4444' : '#6b7280' }}>Б:{food.protein}г</span>
+            <span style={{ color: highlight === 'fat' ? '#eab308' : '#6b7280' }}>Ж:{food.fat}г</span>
+            <span style={{ color: highlight === 'carbs' ? '#22c55e' : '#6b7280' }}>У:{food.carbs}г</span>
+            <span style={{ color: highlight === 'cal' ? '#a855f7' : '#f97316' }}>{food.cal} ккал</span>
+          </div>
+        </div>
+        <span style={{ color: '#6b7280' }}>{expanded ? '▲' : '▼'}</span>
+      </div>
+      
+      {expanded && (
+        <div style={{ padding: '12px', backgroundColor: '#1f1f1f', borderRadius: '0 0 8px 8px' }}>
+          <div style={{ display: 'flex', gap: '8px', marginBottom: '12px' }}>
+            {[50, 100, 150, 200].map(g => (
+              <button 
+                key={g}
+                onClick={() => setGrams(g)}
+                style={{ flex: 1, padding: '8px', backgroundColor: grams === g ? '#3b82f6' : '#262626', border: 'none', borderRadius: '6px', color: grams === g ? '#fff' : '#9ca3af', fontSize: '12px', cursor: 'pointer' }}
+              >
+                {g}г
+              </button>
+            ))}
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
+            <input 
+              type="number" 
+              value={grams} 
+              onChange={e => setGrams(parseInt(e.target.value) || 0)}
+              style={{ flex: 1, padding: '10px', backgroundColor: '#262626', border: '1px solid #333', borderRadius: '6px', color: '#e5e5e5', fontSize: '14px' }}
+            />
+            <span style={{ color: '#6b7280' }}>грамм</span>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px', fontSize: '12px', color: '#9ca3af' }}>
+            <span>Б: {calculated.protein}г</span>
+            <span>Ж: {calculated.fat}г</span>
+            <span>У: {calculated.carbs}г</span>
+            <span style={{ color: '#f97316', fontWeight: '600' }}>{calculated.cal} ккал</span>
+          </div>
+          <Button onClick={() => onAdd(food, grams)} style={{ width: '100%' }}>Добавить</Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Custom Food Form
+function CustomFoodForm({ onSave }) {
+  const [form, setForm] = useState({ name: '', cal: '', protein: '', fat: '', carbs: '' });
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (!form.name || !form.cal) return;
+    onSave({
+      name: form.name,
+      cal: parseFloat(form.cal) || 0,
+      protein: parseFloat(form.protein) || 0,
+      fat: parseFloat(form.fat) || 0,
+      carbs: parseFloat(form.carbs) || 0
+    });
+  };
+
+  return (
+    <div>
+      <Input label="Название *" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} placeholder="Мамин борщ" autoFocus />
+      <Input label="Калории (на 100г) *" type="number" value={form.cal} onChange={e => setForm(f => ({ ...f, cal: e.target.value }))} placeholder="100" />
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px' }}>
+        <Input label="Белки" type="number" step="0.1" value={form.protein} onChange={e => setForm(f => ({ ...f, protein: e.target.value }))} placeholder="0" />
+        <Input label="Жиры" type="number" step="0.1" value={form.fat} onChange={e => setForm(f => ({ ...f, fat: e.target.value }))} placeholder="0" />
+        <Input label="Углеводы" type="number" step="0.1" value={form.carbs} onChange={e => setForm(f => ({ ...f, carbs: e.target.value }))} placeholder="0" />
+      </div>
+      <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '16px' }}>
+        💡 Можешь посмотреть на упаковке или загуглить "КБЖУ + название"
+      </div>
+      <Button onClick={handleSubmit} style={{ width: '100%' }}>Сохранить продукт</Button>
+    </div>
+  );
+}
+
+// Custom Exercise Form
+function ExerciseForm({ onSave }) {
+  const [form, setForm] = useState({ 
+    name: '', 
+    icon: '💪', 
+    type: 'reps', 
+    unit: 'раз', 
+    defaultTarget: 10, 
+    calPerUnit: 0.8 
+  });
+  
+  const icons = ['💪', '🦾', '🏃', '🚴', '🏊', '🧘', '🔄', '🦵', '🏋️', '🤸', '⚡', '🎯'];
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (!form.name) return;
+    onSave({
+      name: form.name,
+      icon: form.icon,
+      type: form.type,
+      unit: form.unit,
+      defaultTarget: parseInt(form.defaultTarget) || 10,
+      calPerUnit: parseFloat(form.calPerUnit) || 0.5
+    });
+  };
+
+  return (
+    <div>
+      <Input label="Название *" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} placeholder="Подтягивания" autoFocus />
+      
+      <div style={{ marginBottom: '16px' }}>
+        <label style={{ display: 'block', marginBottom: '6px', fontSize: '12px', color: '#9ca3af', fontWeight: '500' }}>Иконка</label>
+        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+          {icons.map(icon => (
+            <button
+              key={icon}
+              type="button"
+              onClick={() => setForm(f => ({ ...f, icon }))}
+              style={{ 
+                padding: '8px 12px', 
+                backgroundColor: form.icon === icon ? '#3b82f6' : '#262626', 
+                border: 'none', 
+                borderRadius: '6px', 
+                fontSize: '18px', 
+                cursor: 'pointer' 
+              }}
+            >
+              {icon}
+            </button>
+          ))}
+        </div>
+      </div>
+      
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+        <div style={{ marginBottom: '16px' }}>
+          <label style={{ display: 'block', marginBottom: '6px', fontSize: '12px', color: '#9ca3af', fontWeight: '500' }}>Тип</label>
+          <select 
+            value={form.type} 
+            onChange={e => setForm(f => ({ ...f, type: e.target.value, unit: e.target.value === 'time' ? 'сек' : 'раз' }))}
+            style={{ width: '100%', padding: '10px 14px', backgroundColor: '#1f1f1f', border: '1px solid #333', borderRadius: '8px', color: '#e5e5e5', fontSize: '14px' }}
+          >
+            <option value="reps">Повторения</option>
+            <option value="time">Время</option>
+          </select>
+        </div>
+        <Input label="Единица" value={form.unit} onChange={e => setForm(f => ({ ...f, unit: e.target.value }))} placeholder="раз / сек / мин" />
+      </div>
+      
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+        <Input label="Цель" type="number" value={form.defaultTarget} onChange={e => setForm(f => ({ ...f, defaultTarget: e.target.value }))} placeholder="10" />
+        <Input label="Ккал за единицу" type="number" step="0.1" value={form.calPerUnit} onChange={e => setForm(f => ({ ...f, calPerUnit: e.target.value }))} placeholder="0.8" />
+      </div>
+      
+      <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '16px' }}>
+        💡 Пример: подтягивание ≈ 1.2 ккал, бег ≈ 0.1 ккал/сек
+      </div>
+      <Button onClick={handleSubmit} style={{ width: '100%' }}>Добавить упражнение</Button>
+    </div>
+  );
+}
+
+// Main App
+function App() {
+  const [data, setData] = useState(DEFAULT_DATA);
+  const [currentDate, setCurrentDate] = useState(getToday());
+  const [modal, setModal] = useState({ open: false, type: null });
+  const [searchFood, setSearchFood] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('all');
+  const [selectedMealType, setSelectedMealType] = useState('snack');
+  const [activeTab, setActiveTab] = useState('tracker'); // 'tracker' | 'stats'
+  const [sortBy, setSortBy] = useState('name'); // 'name' | 'protein' | 'fat' | 'carbs' | 'cal'
+
+  // Load/Save
+  useEffect(() => {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved);
+        setData({ ...DEFAULT_DATA, ...parsed });
+      } catch (e) { console.error(e); }
+    }
+  }, []);
+  
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  }, [data]);
+
+  // Get or create day
+  const getDay = (date) => {
+    if (data.days[date]) {
+      const savedDay = data.days[date];
+      const migratedExercises = data.exercises.map(defaultEx => {
+        const savedEx = savedDay.exercises?.find(e => e.id === defaultEx.id);
+        if (savedEx) {
+          // Миграция: если есть value но нет sets — создаём sets из value
+          let sets = savedEx.sets || [];
+          let value = savedEx.value || (savedEx.done ? defaultEx.defaultTarget : 0) || 0;
+          
+          // Если value > 0 но sets пустой — миграция старых данных
+          if (value > 0 && sets.length === 0) {
+            sets = [value];
+          }
+          
+          // Всегда минимум 1 сет
+          if (sets.length === 0) {
+            sets = [0];
+          }
+          
+          return {
+            ...defaultEx,
+            value,
+            sets
+          };
+        }
+        return { ...defaultEx, value: 0, sets: [0] };
+      });
+      return { ...savedDay, exercises: migratedExercises };
+    }
+    return {
+      food: [],
+      exercises: data.exercises.map(e => ({ ...e, value: 0, sets: [0] })),
+      water: 0,
+      weight: null,
+      braceletCalories: 0,
+      notes: ''
+    };
+  };
+
+  const day = getDay(currentDate);
+
+  const updateDay = (updates) => {
+    setData(d => ({
+      ...d,
+      days: {
+        ...d.days,
+        [currentDate]: { ...getDay(currentDate), ...updates }
+      }
+    }));
+  };
+
+  // Calculations
+  const stats = useMemo(() => {
+    const foodCalories = day.food.reduce((sum, f) => sum + f.totalCal, 0);
+    const foodProtein = day.food.reduce((sum, f) => sum + f.totalProtein, 0);
+    const foodFat = day.food.reduce((sum, f) => sum + f.totalFat, 0);
+    const foodCarbs = day.food.reduce((sum, f) => sum + f.totalCarbs, 0);
+    
+    const exerciseCalories = day.exercises.reduce((sum, e) => {
+      const value = e.value || 0;
+      const calPerUnit = e.calPerUnit || 0.5;
+      return sum + Math.round(value * calPerUnit);
+    }, 0);
+    const braceletCalories = day.braceletCalories || 0;
+    
+    const baseExpense = data.userStats.tdee;
+    const totalExpense = baseExpense + exerciseCalories + braceletCalories;
+    const balance = totalExpense - foodCalories;
+    
+    return {
+      eaten: foodCalories,
+      protein: foodProtein,
+      fat: foodFat,
+      carbs: foodCarbs,
+      exerciseBurned: exerciseCalories,
+      braceletBurned: braceletCalories,
+      totalExpense,
+      balance,
+      goal: data.userStats.goal
+    };
+  }, [day, data.userStats]);
+
+  // Food handlers
+  const addFood = (food, grams, mealType = 'snack') => {
+    const multiplier = grams / 100;
+    const entry = {
+      id: generateId(),
+      foodId: food.id,
+      name: food.name,
+      grams,
+      mealType,
+      time: new Date().toTimeString().slice(0, 5),
+      totalCal: Math.round(food.cal * multiplier),
+      totalProtein: Math.round(food.protein * multiplier * 10) / 10,
+      totalFat: Math.round(food.fat * multiplier * 10) / 10,
+      totalCarbs: Math.round(food.carbs * multiplier * 10) / 10
+    };
+    updateDay({ food: [...day.food, entry] });
+    setModal({ open: false, type: null });
+    setSearchFood('');
+    setSelectedMealType('snack');
+  };
+
+  const removeFood = (id) => {
+    updateDay({ food: day.food.filter(f => f.id !== id) });
+  };
+
+  const updateFoodGrams = (id, newGrams) => {
+    updateDay({ 
+      food: day.food.map(f => {
+        if (f.id !== id) return f;
+        const originalFood = allFoods.find(af => af.id === f.foodId) || { cal: f.totalCal / f.grams * 100, protein: f.totalProtein / f.grams * 100, fat: f.totalFat / f.grams * 100, carbs: f.totalCarbs / f.grams * 100 };
+        const multiplier = newGrams / 100;
+        return {
+          ...f,
+          grams: newGrams,
+          totalCal: Math.round(originalFood.cal * multiplier),
+          totalProtein: Math.round(originalFood.protein * multiplier * 10) / 10,
+          totalFat: Math.round(originalFood.fat * multiplier * 10) / 10,
+          totalCarbs: Math.round(originalFood.carbs * multiplier * 10) / 10
+        };
+      })
+    });
+  };
+
+  const updateExerciseValue = (id, value) => {
+    updateDay({
+      exercises: day.exercises.map(e => 
+        e.id === id ? { ...e, value: parseInt(value) || 0 } : e
+      )
+    });
+  };
+
+  // Функции для работы с сетами
+  const addSet = (id) => {
+    updateDay({
+      exercises: day.exercises.map(e => {
+        if (e.id !== id) return e;
+        const sets = e.sets || [];
+        return { ...e, sets: [...sets, 0] };
+      })
+    });
+  };
+
+  const updateSet = (id, setIndex, value) => {
+    updateDay({
+      exercises: day.exercises.map(e => {
+        if (e.id !== id) return e;
+        const sets = [...(e.sets || [])];
+        sets[setIndex] = parseInt(value) || 0;
+        const total = sets.reduce((sum, s) => sum + s, 0);
+        return { ...e, sets, value: total };
+      })
+    });
+  };
+
+  const removeSet = (id, setIndex) => {
+    updateDay({
+      exercises: day.exercises.map(e => {
+        if (e.id !== id) return e;
+        const sets = (e.sets || []).filter((_, i) => i !== setIndex);
+        const total = sets.reduce((sum, s) => sum + s, 0);
+        return { ...e, sets, value: total };
+      })
+    });
+  };
+
+  const addWater = () => {
+    updateDay({ water: Math.min(day.water + 1, 20) });
+  };
+
+  const removeWater = () => {
+    updateDay({ water: Math.max(day.water - 1, 0) });
+  };
+
+  const setBraceletCalories = (val) => {
+    updateDay({ braceletCalories: parseInt(val) || 0 });
+  };
+
+  const setWeight = (val) => {
+    updateDay({ weight: parseFloat(val) || null });
+  };
+
+  const updateFoodMeal = (id, mealType) => {
+    updateDay({ 
+      food: day.food.map(f => f.id === id ? { ...f, mealType } : f)
+    });
+  };
+
+  // Custom food
+  const addCustomFood = (food) => {
+    const newFood = { ...food, id: generateId(), category: 'custom' };
+    setData(d => ({ ...d, customFoods: [...d.customFoods, newFood] }));
+  };
+
+  const deleteCustomFood = (id) => {
+    if (confirm('Удалить этот продукт из базы?')) {
+      setData(d => ({ ...d, customFoods: d.customFoods.filter(f => f.id !== id) }));
+    }
+  };
+  
+  // Custom exercises
+  const addExercise = (exercise) => {
+    const newExercise = { ...exercise, id: generateId(), isCustom: true };
+    setData(d => ({ ...d, exercises: [...d.exercises, newExercise] }));
+  };
+  
+  const deleteExercise = (id) => {
+    if (confirm('Удалить это упражнение?')) {
+      setData(d => ({ ...d, exercises: d.exercises.filter(e => e.id !== id) }));
+    }
+  };
+
+  // All foods
+  const allFoods = [...FOOD_DATABASE, ...data.customFoods];
+  
+  const filteredFoods = useMemo(() => {
+    let foods = allFoods.filter(f => {
+      const matchesSearch = f.name.toLowerCase().includes(searchFood.toLowerCase());
+      const matchesCategory = selectedCategory === 'all' || f.category === selectedCategory;
+      return matchesSearch && matchesCategory;
+    });
+    
+    // Сортировка
+    if (sortBy === 'protein') {
+      foods = foods.sort((a, b) => b.protein - a.protein);
+    } else if (sortBy === 'fat') {
+      foods = foods.sort((a, b) => b.fat - a.fat);
+    } else if (sortBy === 'carbs') {
+      foods = foods.sort((a, b) => b.carbs - a.carbs);
+    } else if (sortBy === 'cal') {
+      foods = foods.sort((a, b) => a.cal - b.cal); // Меньше калорий — выше
+    } else {
+      foods = foods.sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+    }
+    
+    return foods;
+  }, [allFoods, searchFood, selectedCategory, sortBy]);
+
+  // Navigation
+  const goDay = (offset) => {
+    const d = new Date(currentDate);
+    d.setDate(d.getDate() + offset);
+    setCurrentDate(d.toISOString().split('T')[0]);
+  };
+
+  const isToday = currentDate === getToday();
+
+  return (
+    <div style={{ minHeight: '100vh', backgroundColor: '#0a0a0a', color: '#e5e5e5' }}>
+      {/* Header */}
+      <header style={{ padding: '16px 24px', borderBottom: '1px solid #1f1f1f', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+        <h1 style={{ fontSize: '20px', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <span>🏃</span> Fitness Tracker
+        </h1>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          {activeTab === 'tracker' && (
+            <>
+              <button onClick={() => goDay(-1)} style={{ background: 'none', border: 'none', color: '#6b7280', fontSize: '20px', cursor: 'pointer', padding: '8px' }}>←</button>
+              <span style={{ fontSize: '14px', fontWeight: '500', minWidth: '140px', textAlign: 'center' }}>
+                {isToday ? '📅 Сегодня' : new Date(currentDate).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}
+              </span>
+              <button onClick={() => goDay(1)} style={{ background: 'none', border: 'none', color: '#6b7280', fontSize: '20px', cursor: 'pointer', padding: '8px' }}>→</button>
+              {!isToday && (
+                <button onClick={() => setCurrentDate(getToday())} style={{ padding: '6px 12px', backgroundColor: '#262626', border: 'none', borderRadius: '6px', color: '#9ca3af', fontSize: '12px', cursor: 'pointer' }}>Сегодня</button>
+              )}
+            </>
+          )}
+          <button 
+            onClick={() => setModal({ open: true, type: 'settings' })} 
+            style={{ padding: '8px 12px', backgroundColor: '#262626', border: 'none', borderRadius: '6px', color: '#9ca3af', fontSize: '14px', cursor: 'pointer' }}
+            title="Настройки"
+          >
+            ⚙️
+          </button>
+        </div>
+      </header>
+
+      {/* Tab Navigation */}
+      <div style={{ display: 'flex', borderBottom: '1px solid #1f1f1f' }}>
+        <button
+          onClick={() => setActiveTab('tracker')}
+          style={{
+            flex: 1,
+            padding: '16px',
+            backgroundColor: 'transparent',
+            border: 'none',
+            borderBottom: activeTab === 'tracker' ? '2px solid #3b82f6' : '2px solid transparent',
+            color: activeTab === 'tracker' ? '#fff' : '#6b7280',
+            fontSize: '14px',
+            fontWeight: '500',
+            cursor: 'pointer'
+          }}
+        >
+          📋 Трекер
+        </button>
+        <button
+          onClick={() => setActiveTab('stats')}
+          style={{
+            flex: 1,
+            padding: '16px',
+            backgroundColor: 'transparent',
+            border: 'none',
+            borderBottom: activeTab === 'stats' ? '2px solid #3b82f6' : '2px solid transparent',
+            color: activeTab === 'stats' ? '#fff' : '#6b7280',
+            fontSize: '14px',
+            fontWeight: '500',
+            cursor: 'pointer'
+          }}
+        >
+          📊 Статистика
+        </button>
+      </div>
+
+      <main style={{ padding: '24px', maxWidth: '900px', margin: '0 auto' }}>
+        {activeTab === 'stats' ? (
+          <StatisticsTab data={data} userStats={data.userStats} />
+        ) : (
+          <>
+            {/* Main Stats */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '16px', marginBottom: '24px' }}>
+              <ProgressRing value={stats.eaten} max={stats.goal} color="#f97316" label="Съедено" sub={`Цель: ${stats.goal}`} />
+              <ProgressRing value={stats.totalExpense} max={stats.totalExpense} color="#22c55e" label="Расход" sub={`Базовый: ${data.userStats.tdee}`} />
+              <ProgressRing value={day.water} max={data.settings.waterGoal} size={120} color="#3b82f6" label="Вода" sub={`Цель: ${data.settings.waterGoal} стаканов`} />
+            </div>
+
+            {/* Balance Banner */}
+            <div style={{ 
+              padding: '20px', 
+              backgroundColor: stats.balance > 0 ? '#052e16' : '#450a0a', 
+              borderRadius: '12px', 
+              marginBottom: '24px',
+              border: `1px solid ${stats.balance > 0 ? '#166534' : '#7f1d1d'}`
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+                <div>
+                  <div style={{ fontSize: '12px', color: stats.balance > 0 ? '#86efac' : '#fca5a5', marginBottom: '4px' }}>
+                    {stats.balance > 0 ? '🔥 Дефицит калорий' : '⚠️ Профицит калорий'}
+                  </div>
+                  <div style={{ fontSize: '28px', fontWeight: '700', color: stats.balance > 0 ? '#34d399' : '#f87171' }}>
+                    {stats.balance > 0 ? '-' : '+'}{Math.abs(formatNum(stats.balance))} ккал
+                  </div>
+                </div>
+                <div style={{ textAlign: 'right', fontSize: '13px', color: '#9ca3af' }}>
+                  <div>Расход: {formatNum(stats.totalExpense)} ккал</div>
+                  <div>Съедено: {formatNum(stats.eaten)} ккал</div>
+                </div>
+              </div>
+            </div>
+
+            {/* КБЖУ с прогрессом */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px', marginBottom: '24px' }}>
+              {[
+                { label: 'Калории', value: stats.eaten, goal: stats.goal, unit: '', color: '#f97316' },
+                { label: 'Белки', value: stats.protein, goal: data.userStats.proteinGoal || 140, unit: 'г', color: '#ef4444' },
+                { label: 'Жиры', value: stats.fat, goal: data.userStats.fatGoal || 60, unit: 'г', color: '#eab308' },
+                { label: 'Углеводы', value: stats.carbs, goal: data.userStats.carbsGoal || 100, unit: 'г', color: '#22c55e' }
+              ].map(item => {
+                const diff = item.value - item.goal;
+                const percent = Math.min(100, (item.value / item.goal) * 100);
+                const isOver = diff > 0;
+                const isGood = percent >= 80 && percent <= 110;
+                return (
+                  <div key={item.label} style={{ padding: '14px', backgroundColor: '#141414', borderRadius: '10px', border: '1px solid #1f1f1f' }}>
+                    <div style={{ fontSize: '11px', color: '#6b7280', marginBottom: '6px' }}>{item.label}</div>
+                    <div style={{ fontSize: '20px', fontWeight: '700', color: item.color }}>{formatNum(item.value)}{item.unit}</div>
+                    <div style={{ fontSize: '11px', color: '#525252', marginBottom: '6px' }}>/ {item.goal}{item.unit}</div>
+                    {/* Progress bar */}
+                    <div style={{ width: '100%', height: '4px', backgroundColor: '#262626', borderRadius: '2px', overflow: 'hidden', marginBottom: '4px' }}>
+                      <div style={{ width: `${Math.min(percent, 100)}%`, height: '100%', backgroundColor: isGood ? '#34d399' : isOver ? '#f87171' : item.color, transition: 'width 0.3s' }} />
+                    </div>
+                    {/* Diff indicator */}
+                    <div style={{ fontSize: '10px', fontWeight: '600', color: isOver ? '#f87171' : diff < -(item.goal * 0.3) ? '#fbbf24' : '#34d399' }}>
+                      {isOver ? `+${formatNum(diff)}${item.unit} 🔴` : diff === 0 ? '✓ в норме' : `${formatNum(diff)}${item.unit} осталось`}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Food Section */}
+            <div style={{ backgroundColor: '#141414', borderRadius: '12px', padding: '20px', marginBottom: '24px', border: '1px solid #1f1f1f' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+                <h2 style={{ fontSize: '16px', fontWeight: '600' }}>🍽️ Питание</h2>
+                <Button onClick={() => setModal({ open: true, type: 'food' })} style={{ padding: '8px 16px' }}>+ Добавить</Button>
+              </div>
+              
+              {day.food.length > 0 ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  {[...day.food].sort((a, b) => {
+                    const orderA = MEAL_TYPES[a.mealType]?.order || 4;
+                    const orderB = MEAL_TYPES[b.mealType]?.order || 4;
+                    if (orderA !== orderB) return orderA - orderB;
+                    if (a.time && b.time) return a.time.localeCompare(b.time);
+                    return 0;
+                  }).map(f => (
+                    <FoodEntry 
+                      key={f.id} 
+                      entry={f} 
+                      onUpdate={(grams) => updateFoodGrams(f.id, grams)}
+                      onUpdateMeal={(mealType) => updateFoodMeal(f.id, mealType)}
+                      onRemove={() => removeFood(f.id)} 
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div style={{ textAlign: 'center', padding: '30px', color: '#525252' }}>
+                  Ещё ничего не съедено 🍽️
+                </div>
+              )}
+            </div>
+
+            {/* Exercises Section */}
+            <div style={{ backgroundColor: '#141414', borderRadius: '12px', padding: '20px', marginBottom: '24px', border: '1px solid #1f1f1f' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+                <h2 style={{ fontSize: '16px', fontWeight: '600' }}>💪 Тренировка дня</h2>
+                <span style={{ fontSize: '13px', color: '#22c55e' }}>+{stats.exerciseBurned} ккал</span>
+              </div>
+              
+              {/* Training Plan Progress */}
+              {data.trainingPlan?.enabled && (() => {
+                // Функция расчёта коэффициента адаптации
+                const getAdaptMultiplier = (percent) => {
+                  if (percent < 50) return 0.8;      // откат
+                  if (percent < 80) return 1.0;      // стоим
+                  if (percent < 120) return 1.1;     // стандартный рост
+                  if (percent < 200) return 1.5;     // хороший рост
+                  if (percent < 500) return 2.0;     // сильный рост
+                  return 3.0;                         // максимальный рост
+                };
+
+                const currentTargets = data.trainingPlan.currentTargets || {};
+                const exercisesInPlan = data.exercises.filter(ex => currentTargets[ex.id] !== undefined);
+
+                // Считаем дни с начала плана
+                const startDate = data.trainingPlan.startDate ? new Date(data.trainingPlan.startDate) : new Date(currentDate);
+                const dayNumber = Math.max(1, Math.floor((new Date(currentDate) - startDate) / (1000 * 60 * 60 * 24)) + 1);
+                
+                return (
+                  <div style={{ marginBottom: '16px', padding: '14px', backgroundColor: '#1a1a2e', borderRadius: '10px', border: '1px solid #3b3b5c' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                      <span style={{ fontSize: '14px', fontWeight: '600', color: '#a78bfa' }}>🎯 Адаптивный план • День {dayNumber}</span>
+                      <button onClick={() => setData(d => ({ ...d, trainingPlan: { ...d.trainingPlan, enabled: false } }))} style={{ padding: '4px 8px', backgroundColor: '#7f1d1d', border: 'none', borderRadius: '4px', color: '#fca5a5', fontSize: '11px', cursor: 'pointer' }}>Отключить</button>
+                    </div>
+                    
+                    {exercisesInPlan.length === 0 ? (
+                      <div style={{ padding: '16px', textAlign: 'center', color: '#6b7280', fontSize: '13px' }}>
+                        План пустой. Добавь упражнения кнопкой ➕ ниже.
+                      </div>
+                    ) : (
+                      <>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                          {exercisesInPlan.map((exercise) => {
+                            const target = currentTargets[exercise.id];
+                            const displayTarget = Math.round(target);
+                            const actual = day.exercises.find(e => e.id === exercise.id)?.value || 0;
+                            const completed = actual >= displayTarget;
+                            const percent = displayTarget > 0 ? Math.min(100, Math.round((actual / displayTarget) * 100)) : 0;
+                            const performancePercent = displayTarget > 0 ? Math.round((actual / displayTarget) * 100) : 0;
+                            
+                            // Показываем какой будет множитель
+                            const nextMultiplier = actual > 0 ? getAdaptMultiplier(performancePercent) : null;
+                            
+                            return (
+                              <div key={exercise.id} style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 10px', backgroundColor: completed ? '#052e16' : '#1f1f1f', borderRadius: '6px' }}>
+                                <span style={{ fontSize: '16px' }}>{exercise.icon}</span>
+                                <span style={{ flex: 1, fontSize: '13px' }}>{exercise.name}</span>
+                                <span style={{ fontSize: '12px', color: completed ? '#34d399' : '#fbbf24' }}>
+                                  {actual}/{displayTarget} {exercise.unit}
+                                </span>
+                                <div style={{ width: '60px', height: '6px', backgroundColor: '#333', borderRadius: '3px', overflow: 'hidden' }}>
+                                  <div style={{ width: `${percent}%`, height: '100%', backgroundColor: completed ? '#34d399' : '#fbbf24' }} />
+                                </div>
+                                {completed && <span style={{ fontSize: '14px' }}>✅</span>}
+                                {nextMultiplier && nextMultiplier !== 1.0 && (
+                                  <span style={{ fontSize: '10px', color: nextMultiplier > 1 ? '#34d399' : '#f87171', marginLeft: '4px' }}>
+                                    {nextMultiplier > 1 ? '↑' : '↓'}×{nextMultiplier}
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                        
+                        {/* Кнопка применить результаты дня */}
+                        <button 
+                          onClick={() => {
+                            const newTargets = { ...currentTargets };
+                            exercisesInPlan.forEach(ex => {
+                              const currentTarget = currentTargets[ex.id];
+                              const actual = day.exercises.find(e => e.id === ex.id)?.value || 0;
+                              if (actual > 0) {
+                                const performancePercent = (actual / currentTarget) * 100;
+                                const multiplier = getAdaptMultiplier(performancePercent);
+                                newTargets[ex.id] = Math.max(1, currentTarget * multiplier);
+                              }
+                            });
+                            setData(d => ({
+                              ...d,
+                              trainingPlan: {
+                                ...d.trainingPlan,
+                                currentTargets: newTargets,
+                                history: {
+                                  ...d.trainingPlan.history,
+                                  [currentDate]: exercisesInPlan.reduce((acc, e) => {
+                                    const actual = day.exercises.find(de => de.id === e.id)?.value || 0;
+                                    return { ...acc, [e.id]: actual };
+                                  }, {})
+                                }
+                              }
+                            }));
+                          }}
+                          style={{ width: '100%', marginTop: '12px', padding: '10px', backgroundColor: '#065f46', border: 'none', borderRadius: '6px', color: '#34d399', fontSize: '13px', fontWeight: '600', cursor: 'pointer' }}
+                        >
+                          ✓ Завершить день и пересчитать план
+                        </button>
+                      </>
+                    )}
+                    
+                    <div style={{ marginTop: '8px', fontSize: '11px', color: '#6b7280', textAlign: 'center' }}>
+                      Сделал больше плана → завтра вырастет. Не осилил → мягко снизится.
+                    </div>
+                  </div>
+                );
+              })()}
+              
+              {/* Enable Training Plan Button */}
+              {!data.trainingPlan?.enabled && (
+                <button 
+                  onClick={() => setData(d => ({ 
+                    ...d, 
+                    trainingPlan: { 
+                      ...d.trainingPlan, 
+                      enabled: true, 
+                      startDate: currentDate,
+                      currentTargets: {},
+                      history: {}
+                    } 
+                  }))}
+                  style={{ width: '100%', padding: '12px', backgroundColor: '#1a1a2e', border: '1px dashed #3b3b5c', borderRadius: '8px', color: '#a78bfa', fontSize: '13px', cursor: 'pointer', marginBottom: '16px' }}
+                >
+                  🥊 Включить адаптивный план тренировок
+                </button>
+              )}
+              
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                {day.exercises.map(ex => {
+                  const value = ex.value || 0;
+                  const calPerUnit = ex.calPerUnit || 0.5;
+                  const burned = Math.round(value * calPerUnit);
+                  const isDone = value > 0;
+                  const isCustom = ex.isCustom; // кастомное упражнение
+                  const isInPlan = data.trainingPlan?.enabled && data.trainingPlan?.currentTargets?.[ex.id] !== undefined;
+                  
+                  const addToPlan = () => {
+                    setData(d => ({
+                      ...d,
+                      trainingPlan: {
+                        ...d.trainingPlan,
+                        currentTargets: {
+                          ...d.trainingPlan.currentTargets,
+                          [ex.id]: ex.defaultTarget || 10
+                        }
+                      }
+                    }));
+                  };
+                  
+                  const removeFromPlan = () => {
+                    setData(d => {
+                      const newTargets = { ...d.trainingPlan.currentTargets };
+                      delete newTargets[ex.id];
+                      return {
+                        ...d,
+                        trainingPlan: {
+                          ...d.trainingPlan,
+                          currentTargets: newTargets
+                        }
+                      };
+                    });
+                  };
+                  
+                  return (
+                    <div 
+                      key={ex.id} 
+                      style={{ 
+                        display: 'flex', 
+                        flexDirection: 'column',
+                        gap: '8px', 
+                        padding: '12px', 
+                        backgroundColor: isDone ? '#052e16' : '#1a1a1a', 
+                        borderRadius: '8px',
+                        border: isInPlan ? '1px solid #3b3b5c' : (isDone ? '1px solid #166534' : '1px solid transparent'),
+                        transition: 'all 0.2s'
+                      }}
+                    >
+                      {/* Верхняя строка: иконка, название, итого, ккал, кнопки */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <span style={{ fontSize: '18px' }}>{ex.icon}</span>
+                        <div style={{ flex: 1, minWidth: '100px' }}>
+                          <div style={{ fontSize: '13px', fontWeight: '500', display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
+                            {ex.name}
+                            {isInPlan && <span style={{ fontSize: '9px', color: '#a78bfa', backgroundColor: '#1a1a2e', padding: '2px 5px', borderRadius: '4px' }}>в плане</span>}
+                          </div>
+                          <div style={{ fontSize: '11px', color: '#6b7280' }}>Цель: {ex.defaultTarget} {ex.unit}</div>
+                        </div>
+                        
+                        {/* Итого */}
+                        <div style={{ textAlign: 'right', minWidth: '45px' }}>
+                          <div style={{ fontSize: '14px', fontWeight: '600', color: isDone ? '#34d399' : '#e5e5e5' }}>{value}</div>
+                          <div style={{ fontSize: '9px', color: '#6b7280' }}>{ex.unit}</div>
+                        </div>
+                        
+                        <span style={{ fontSize: '11px', color: '#22c55e', minWidth: '45px', textAlign: 'right' }}>+{burned} ккал</span>
+                        
+                        {/* Кнопка добавить/убрать из плана */}
+                        {data.trainingPlan?.enabled && (
+                          <button 
+                            onClick={isInPlan ? removeFromPlan : addToPlan}
+                            style={{ 
+                              padding: '5px 7px', 
+                              backgroundColor: isInPlan ? '#7f1d1d' : '#1a1a2e', 
+                              border: 'none', 
+                              borderRadius: '4px', 
+                              color: isInPlan ? '#fca5a5' : '#a78bfa', 
+                              fontSize: '12px', 
+                              cursor: 'pointer',
+                              flexShrink: 0
+                            }}
+                            title={isInPlan ? 'Убрать из плана' : 'Добавить в план'}
+                          >
+                            {isInPlan ? '➖' : '➕'}
+                          </button>
+                        )}
+                        
+                        {isCustom && (
+                          <button 
+                            onClick={() => deleteExercise(ex.id)}
+                            style={{ background: 'none', border: 'none', color: '#6b7280', cursor: 'pointer', fontSize: '14px', padding: '2px', flexShrink: 0 }}
+                            title="Удалить упражнение"
+                          >×</button>
+                        )}
+                      </div>
+                      
+                      {/* Нижняя строка: сеты */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', paddingLeft: '26px' }}>
+                        {(ex.sets || []).map((setVal, setIdx) => (
+                          <div key={setIdx} style={{ position: 'relative' }}>
+                            <input
+                              type="number"
+                              min="0"
+                              value={setVal || ''}
+                              onChange={e => updateSet(ex.id, setIdx, e.target.value)}
+                              placeholder="0"
+                              style={{
+                                width: '44px',
+                                height: '32px',
+                                padding: '4px',
+                                backgroundColor: setVal > 0 ? '#065f46' : '#262626',
+                                border: setVal > 0 ? '2px solid #34d399' : '1px solid #333',
+                                borderRadius: '6px',
+                                color: '#e5e5e5',
+                                fontSize: '13px',
+                                textAlign: 'center'
+                              }}
+                            />
+                            {(ex.sets || []).length > 1 && (
+                              <button
+                                onClick={() => removeSet(ex.id, setIdx)}
+                                style={{
+                                  position: 'absolute',
+                                  top: '-5px',
+                                  right: '-5px',
+                                  width: '14px',
+                                  height: '14px',
+                                  padding: 0,
+                                  backgroundColor: '#7f1d1d',
+                                  border: 'none',
+                                  borderRadius: '50%',
+                                  color: '#fca5a5',
+                                  fontSize: '9px',
+                                  cursor: 'pointer',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center'
+                                }}
+                                title="Удалить сет"
+                              >×</button>
+                            )}
+                          </div>
+                        ))}
+                        
+                        {/* Кнопка добавить сет */}
+                        <button
+                          onClick={() => addSet(ex.id)}
+                          style={{
+                            width: '32px',
+                            height: '32px',
+                            padding: 0,
+                            backgroundColor: '#1a1a2e',
+                            border: '1px dashed #3b3b5c',
+                            borderRadius: '6px',
+                            color: '#a78bfa',
+                            fontSize: '16px',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center'
+                          }}
+                          title="Добавить сет"
+                        >+</button>
+                        
+                        {/* Статистика сетов */}
+                        {(ex.sets || []).length > 1 && (
+                          <span style={{ fontSize: '10px', color: '#6b7280', marginLeft: '4px' }}>
+                            {(ex.sets || []).length} сетов • avg {((ex.sets || []).reduce((a,b) => a+b, 0) / (ex.sets || []).length).toFixed(1)}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              
+              {/* Add Exercise Button */}
+              <button 
+                onClick={() => setModal({ open: true, type: 'exercise' })}
+                style={{ width: '100%', padding: '12px', backgroundColor: '#1a1a1a', border: '1px dashed #333', borderRadius: '8px', color: '#9ca3af', fontSize: '13px', cursor: 'pointer', marginTop: '12px' }}
+              >
+                + Добавить своё упражнение
+              </button>
+
+              {/* Bracelet Input */}
+              <div style={{ marginTop: '16px', padding: '16px', backgroundColor: '#1a1a1a', borderRadius: '8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                  <span style={{ fontSize: '20px' }}>⌚</span>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontSize: '14px', fontWeight: '500' }}>С фитнес-браслета</div>
+                    <div style={{ fontSize: '12px', color: '#6b7280' }}>Введи сколько показал браслет</div>
+                  </div>
+                  <input 
+                    type="number" 
+                    value={day.braceletCalories || ''} 
+                    onChange={e => setBraceletCalories(e.target.value)}
+                    placeholder="0"
+                    style={{ width: '100px', padding: '8px 12px', backgroundColor: '#262626', border: '1px solid #333', borderRadius: '6px', color: '#22c55e', fontSize: '14px', textAlign: 'center' }}
+                  />
+                  <span style={{ fontSize: '13px', color: '#6b7280' }}>ккал</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Water & Weight */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '24px' }}>
+              {/* Water */}
+              <div style={{ backgroundColor: '#141414', borderRadius: '12px', padding: '20px', border: '1px solid #1f1f1f' }}>
+                <h3 style={{ fontSize: '14px', fontWeight: '600', marginBottom: '16px' }}>💧 Вода</h3>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '16px' }}>
+                  <button onClick={removeWater} style={{ width: '40px', height: '40px', borderRadius: '20px', backgroundColor: '#262626', border: 'none', color: '#9ca3af', fontSize: '20px', cursor: 'pointer' }}>−</button>
+                  <div style={{ textAlign: 'center' }}>
+                    <div style={{ fontSize: '32px', fontWeight: '700', color: '#3b82f6' }}>{day.water}</div>
+                    <div style={{ fontSize: '12px', color: '#6b7280' }}>стаканов</div>
+                  </div>
+                  <button onClick={addWater} style={{ width: '40px', height: '40px', borderRadius: '20px', backgroundColor: '#1d4ed8', border: 'none', color: '#fff', fontSize: '20px', cursor: 'pointer' }}>+</button>
+                </div>
+              </div>
+
+              {/* Weight */}
+              <div style={{ backgroundColor: '#141414', borderRadius: '12px', padding: '20px', border: '1px solid #1f1f1f' }}>
+                <h3 style={{ fontSize: '14px', fontWeight: '600', marginBottom: '16px' }}>⚖️ Вес</h3>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
+                  <input 
+                    type="number" 
+                    step="0.1"
+                    value={day.weight || ''} 
+                    onChange={e => setWeight(e.target.value)}
+                    placeholder={data.userStats.weight.toString()}
+                    style={{ width: '100px', padding: '12px', backgroundColor: '#262626', border: '1px solid #333', borderRadius: '8px', color: '#e5e5e5', fontSize: '20px', textAlign: 'center' }}
+                  />
+                  <span style={{ fontSize: '16px', color: '#6b7280' }}>кг</span>
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+      </main>
+
+      {/* Food Modal */}
+      <Modal isOpen={modal.open && modal.type === 'food'} onClose={() => { setModal({ open: false, type: null }); setSearchFood(''); setSelectedMealType('snack'); }} title="Добавить еду">
+        {/* Meal Type Selector */}
+        <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
+          {Object.entries(MEAL_TYPES).map(([key, val]) => (
+            <button 
+              key={key}
+              onClick={() => setSelectedMealType(key)}
+              style={{ flex: 1, padding: '10px', backgroundColor: selectedMealType === key ? '#3b82f6' : '#262626', border: 'none', borderRadius: '8px', color: selectedMealType === key ? '#fff' : '#9ca3af', fontSize: '13px', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}
+            >
+              <span style={{ fontSize: '18px' }}>{val.icon}</span>
+              <span>{val.label}</span>
+            </button>
+          ))}
+        </div>
+
+        <Input 
+          placeholder="Поиск продукта..." 
+          value={searchFood} 
+          onChange={e => setSearchFood(e.target.value)}
+          autoFocus
+        />
+        
+        <div style={{ display: 'flex', gap: '8px', marginBottom: '16px', flexWrap: 'wrap' }}>
+          <button 
+            onClick={() => setSelectedCategory('all')}
+            style={{ padding: '6px 12px', backgroundColor: selectedCategory === 'all' ? '#3b82f6' : '#262626', border: 'none', borderRadius: '6px', color: selectedCategory === 'all' ? '#fff' : '#9ca3af', fontSize: '12px', cursor: 'pointer' }}
+          >
+            Все
+          </button>
+          {Object.entries(FOOD_CATEGORIES).map(([key, label]) => (
+            <button 
+              key={key}
+              onClick={() => setSelectedCategory(key)}
+              style={{ padding: '6px 12px', backgroundColor: selectedCategory === key ? '#3b82f6' : '#262626', border: 'none', borderRadius: '6px', color: selectedCategory === key ? '#fff' : '#9ca3af', fontSize: '12px', cursor: 'pointer' }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {/* Сортировка по БЖУ */}
+        <div style={{ marginBottom: '16px', padding: '12px', backgroundColor: '#0f0f0f', borderRadius: '8px', border: '1px solid #1f1f1f' }}>
+          <div style={{ fontSize: '11px', color: '#6b7280', marginBottom: '8px', fontWeight: '500' }}>🔍 Сортировка — что искать:</div>
+          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+            <button 
+              onClick={() => setSortBy('name')}
+              style={{ padding: '8px 12px', backgroundColor: sortBy === 'name' ? '#3b82f6' : '#1a1a1a', border: '1px solid #333', borderRadius: '6px', color: sortBy === 'name' ? '#fff' : '#9ca3af', fontSize: '12px', cursor: 'pointer', fontWeight: '500' }}
+            >
+              По имени
+            </button>
+            <button 
+              onClick={() => setSortBy('protein')}
+              style={{ padding: '8px 12px', backgroundColor: sortBy === 'protein' ? '#ef4444' : '#1a1a1a', border: '1px solid #333', borderRadius: '6px', color: sortBy === 'protein' ? '#fff' : '#ef4444', fontSize: '12px', cursor: 'pointer', fontWeight: '500' }}
+            >
+              🥩 Больше белка
+            </button>
+            <button 
+              onClick={() => setSortBy('fat')}
+              style={{ padding: '8px 12px', backgroundColor: sortBy === 'fat' ? '#eab308' : '#1a1a1a', border: '1px solid #333', borderRadius: '6px', color: sortBy === 'fat' ? '#fff' : '#eab308', fontSize: '12px', cursor: 'pointer', fontWeight: '500' }}
+            >
+              🧈 Больше жиров
+            </button>
+            <button 
+              onClick={() => setSortBy('carbs')}
+              style={{ padding: '8px 12px', backgroundColor: sortBy === 'carbs' ? '#22c55e' : '#1a1a1a', border: '1px solid #333', borderRadius: '6px', color: sortBy === 'carbs' ? '#fff' : '#22c55e', fontSize: '12px', cursor: 'pointer', fontWeight: '500' }}
+            >
+              🍞 Больше углеводов
+            </button>
+            <button 
+              onClick={() => setSortBy('cal')}
+              style={{ padding: '8px 12px', backgroundColor: sortBy === 'cal' ? '#a855f7' : '#1a1a1a', border: '1px solid #333', borderRadius: '6px', color: sortBy === 'cal' ? '#fff' : '#a855f7', fontSize: '12px', cursor: 'pointer', fontWeight: '500' }}
+            >
+              🔥 Меньше калорий
+            </button>
+          </div>
+          {sortBy !== 'name' && (
+            <div style={{ marginTop: '8px', fontSize: '11px', color: '#525252' }}>
+              {sortBy === 'protein' && '💡 Дефицит белка? Вот продукты с максимумом протеина на 100г'}
+              {sortBy === 'fat' && '💡 Нужны полезные жиры? Вот самые жирные продукты'}
+              {sortBy === 'carbs' && '💡 Нужна энергия? Вот продукты с углеводами'}
+              {sortBy === 'cal' && '💡 На дефиците? Вот продукты с минимумом калорий'}
+            </div>
+          )}
+        </div>
+
+        <div style={{ maxHeight: '300px', overflowY: 'auto', marginBottom: '16px' }}>
+          {filteredFoods.map(food => (
+            <FoodItem key={food.id} food={food} onAdd={(f, g) => addFood(f, g, selectedMealType)} highlight={sortBy !== 'name' ? sortBy : null} />
+          ))}
+          {filteredFoods.length === 0 && (
+            <div style={{ textAlign: 'center', padding: '20px', color: '#525252' }}>
+              Ничего не найдено
+            </div>
+          )}
+        </div>
+
+        <div style={{ borderTop: '1px solid #262626', paddingTop: '16px' }}>
+          {/* List of custom foods with delete option */}
+          {data.customFoods.length > 0 && (
+            <div style={{ marginBottom: '16px' }}>
+              <div style={{ fontSize: '14px', fontWeight: '500', marginBottom: '10px', color: '#a78bfa' }}>📝 Мои продукты ({data.customFoods.length})</div>
+              <div style={{ maxHeight: '150px', overflowY: 'auto' }}>
+                {data.customFoods.map(food => (
+                  <div key={food.id} style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '8px', backgroundColor: '#1a1a1a', borderRadius: '6px', marginBottom: '6px' }}>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontSize: '13px', fontWeight: '500' }}>{food.name}</div>
+                      <div style={{ fontSize: '11px', color: '#6b7280' }}>{food.cal} ккал • Б:{food.protein} Ж:{food.fat} У:{food.carbs}</div>
+                    </div>
+                    <button 
+                      onClick={() => deleteCustomFood(food.id)} 
+                      style={{ background: 'none', border: 'none', color: '#f87171', cursor: 'pointer', fontSize: '16px', padding: '4px' }}
+                      title="Удалить продукт"
+                    >
+                      🗑️
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          
+          <div style={{ fontSize: '14px', fontWeight: '500', marginBottom: '12px' }}>➕ Добавить своё</div>
+          <CustomFoodForm onSave={(food) => { addCustomFood(food); }} />
+        </div>
+      </Modal>
+      
+      {/* Exercise Modal */}
+      <Modal isOpen={modal.open && modal.type === 'exercise'} onClose={() => setModal({ open: false, type: null })} title="Добавить упражнение">
+        <ExerciseForm onSave={(ex) => { addExercise(ex); setModal({ open: false, type: null }); }} />
+      </Modal>
+      
+      {/* Settings Modal */}
+      <Modal isOpen={modal.open && modal.type === 'settings'} onClose={() => setModal({ open: false, type: null })} title="⚙️ Настройки">
+        <div>
+          {/* User Stats Section */}
+          <div style={{ marginBottom: '24px' }}>
+            <h3 style={{ fontSize: '14px', fontWeight: '600', marginBottom: '12px', color: '#a78bfa' }}>👤 Параметры пользователя</h3>
+            
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+              <Input 
+                label="Вес (кг)" 
+                type="number" 
+                value={data.userStats.weight || ''} 
+                onChange={e => setData(d => ({ ...d, userStats: { ...d.userStats, weight: parseFloat(e.target.value) || 0 } }))} 
+              />
+              <Input 
+                label="Рост (см)" 
+                type="number" 
+                value={data.userStats.height || ''} 
+                onChange={e => setData(d => ({ ...d, userStats: { ...d.userStats, height: parseFloat(e.target.value) || 0 } }))} 
+              />
+            </div>
+            
+            <Input 
+              label="Возраст" 
+              type="number" 
+              value={data.userStats.age || ''} 
+              onChange={e => setData(d => ({ ...d, userStats: { ...d.userStats, age: parseInt(e.target.value) || 0 } }))} 
+            />
+          </div>
+          
+          {/* Calorie Goals Section */}
+          <div style={{ marginBottom: '24px' }}>
+            <h3 style={{ fontSize: '14px', fontWeight: '600', marginBottom: '12px', color: '#f97316' }}>🔥 Калории</h3>
+            
+            <Input 
+              label="Базовый расход (TDEE) ккал/день" 
+              type="number" 
+              value={data.userStats.tdee || ''} 
+              onChange={e => setData(d => ({ ...d, userStats: { ...d.userStats, tdee: parseInt(e.target.value) || 0 } }))} 
+            />
+            <div style={{ fontSize: '11px', color: '#6b7280', marginTop: '-8px', marginBottom: '12px' }}>
+              Сколько калорий ты тратишь в день без учёта тренировок
+            </div>
+            
+            <Input 
+              label="Цель потребления ккал/день" 
+              type="number" 
+              value={data.userStats.goal || ''} 
+              onChange={e => setData(d => ({ ...d, userStats: { ...d.userStats, goal: parseInt(e.target.value) || 0 } }))} 
+            />
+            <div style={{ fontSize: '11px', color: '#6b7280', marginTop: '-8px', marginBottom: '12px' }}>
+              Сколько планируешь съедать (для дефицита — меньше TDEE)
+            </div>
+          </div>
+          
+          {/* Macro Goals Section */}
+          <div style={{ marginBottom: '24px' }}>
+            <h3 style={{ fontSize: '14px', fontWeight: '600', marginBottom: '12px', color: '#22c55e' }}>🥗 Цели БЖУ (грамм/день)</h3>
+            
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px' }}>
+              <Input 
+                label="Белки" 
+                type="number" 
+                value={data.userStats.proteinGoal || ''} 
+                onChange={e => setData(d => ({ ...d, userStats: { ...d.userStats, proteinGoal: parseInt(e.target.value) || 0 } }))} 
+              />
+              <Input 
+                label="Жиры" 
+                type="number" 
+                value={data.userStats.fatGoal || ''} 
+                onChange={e => setData(d => ({ ...d, userStats: { ...d.userStats, fatGoal: parseInt(e.target.value) || 0 } }))} 
+              />
+              <Input 
+                label="Углеводы" 
+                type="number" 
+                value={data.userStats.carbsGoal || ''} 
+                onChange={e => setData(d => ({ ...d, userStats: { ...d.userStats, carbsGoal: parseInt(e.target.value) || 0 } }))} 
+              />
+            </div>
+          </div>
+          
+          {/* Water Goal */}
+          <div style={{ marginBottom: '24px' }}>
+            <h3 style={{ fontSize: '14px', fontWeight: '600', marginBottom: '12px', color: '#3b82f6' }}>💧 Вода</h3>
+            <Input 
+              label="Цель стаканов в день" 
+              type="number" 
+              value={data.settings.waterGoal || ''} 
+              onChange={e => setData(d => ({ ...d, settings: { ...d.settings, waterGoal: parseInt(e.target.value) || 8 } }))} 
+            />
+          </div>
+          
+          {/* Export/Import Section */}
+          <div style={{ borderTop: '1px solid #262626', paddingTop: '20px' }}>
+            <h3 style={{ fontSize: '14px', fontWeight: '600', marginBottom: '12px', color: '#9ca3af' }}>💾 Данные</h3>
+            
+            <div style={{ display: 'flex', gap: '12px', marginBottom: '12px' }}>
+              <button
+                onClick={() => {
+                  const exportData = JSON.stringify(data, null, 2);
+                  const blob = new Blob([exportData], { type: 'application/json' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `fitness-tracker-backup-${new Date().toISOString().split('T')[0]}.json`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                }}
+                style={{ flex: 1, padding: '12px', backgroundColor: '#065f46', border: 'none', borderRadius: '8px', color: '#34d399', fontSize: '13px', fontWeight: '600', cursor: 'pointer' }}
+              >
+                📥 Экспорт данных
+              </button>
+              
+              <label style={{ flex: 1 }}>
+                <input
+                  type="file"
+                  accept=".json"
+                  style={{ display: 'none' }}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const reader = new FileReader();
+                    reader.onload = (event) => {
+                      try {
+                        const imported = JSON.parse(event.target.result);
+                        if (imported && typeof imported === 'object') {
+                          setData({ ...DEFAULT_DATA, ...imported });
+                          alert('Данные успешно импортированы!');
+                        }
+                      } catch (err) {
+                        alert('Ошибка чтения файла: ' + err.message);
+                      }
+                    };
+                    reader.readAsText(file);
+                    e.target.value = '';
+                  }}
+                />
+                <div style={{ padding: '12px', backgroundColor: '#1e3a5f', border: 'none', borderRadius: '8px', color: '#60a5fa', fontSize: '13px', fontWeight: '600', cursor: 'pointer', textAlign: 'center' }}>
+                  📤 Импорт данных
+                </div>
+              </label>
+            </div>
+            
+            <div style={{ fontSize: '11px', color: '#525252' }}>
+              Экспорт сохраняет все данные в JSON файл. Импорт восстанавливает данные из файла.
+            </div>
+            
+            {/* Reset Data */}
+            <button
+              onClick={() => {
+                if (confirm('Точно сбросить ВСЕ данные? Это действие необратимо!')) {
+                  if (confirm('Последний шанс! Все дни, продукты, упражнения будут удалены. Продолжить?')) {
+                    setData(DEFAULT_DATA);
+                    alert('Данные сброшены');
+                  }
+                }
+              }}
+              style={{ width: '100%', marginTop: '16px', padding: '12px', backgroundColor: '#450a0a', border: '1px solid #7f1d1d', borderRadius: '8px', color: '#f87171', fontSize: '13px', cursor: 'pointer' }}
+            >
+              🗑️ Сбросить все данные
+            </button>
+          </div>
+        </div>
+      </Modal>
+    </div>
+  );
+}
+      return App;
+    })();
+
+    // ---- Sleep + Energy Tracker (scoped) ----
+    const SleepTracker = (() => {
+      const { useState, useEffect, useMemo } = React;
+
+      const STORAGE_KEY = 'eliya_sleep_tracker';
+      const generateId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+      const getToday = () => new Date().toISOString().split('T')[0];
+
+      const DEFAULT_DATA = {
+        entries: [],
+        settings: {
+          sleepGoalMin: 7 * 60 + 30, // 7:30
+        }
+      };
+
+      const fmtMin = (min) => {
+        if (min === null || min === undefined || isNaN(min)) return '—';
+        const h = Math.floor(min / 60);
+        const m = Math.round(min % 60);
+        if (h <= 0) return `${m}м`;
+        if (m === 0) return `${h}ч`;
+        return `${h}ч ${String(m).padStart(2,'0')}м`;
+      };
+
+      const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+      const parseMinutes = (h, m) => clamp((Number(h)||0)*60 + (Number(m)||0), 0, 24*60);
+
+      const StatCard = ({ label, value, sub }) => (
+        <div style={{ padding: '16px', backgroundColor: '#141414', borderRadius: '12px', border: '1px solid #1f1f1f' }}>
+          <div style={{ fontSize: '12px', color: '#9ca3af', marginBottom: '6px' }}>{label}</div>
+          <div style={{ fontSize: '24px', fontWeight: 800 }}>{value}</div>
+          {sub ? <div style={{ fontSize: '12px', color: '#6b7280', marginTop: '4px', lineHeight: 1.3 }}>{sub}</div> : null}
+        </div>
+      );
+
+      const Button = ({ variant='primary', children, ...props }) => {
+        const styles = {
+          primary: { backgroundColor: '#3b82f6', color: '#fff', border: 'none' },
+          secondary: { backgroundColor: '#262626', color: '#e5e5e5', border: '1px solid #404040' },
+          danger: { backgroundColor: '#7f1d1d', color: '#fca5a5', border: 'none' },
+          ghost: { backgroundColor: 'transparent', color: '#9ca3af', border: 'none' },
+        };
+        return (
+          <button
+            {...props}
+            style={{
+              padding: '10px 14px',
+              borderRadius: '10px',
+              fontSize: '13px',
+              fontWeight: 700,
+              cursor: 'pointer',
+              transition: 'all 0.2s',
+              ...styles[variant],
+              ...props.style
+            }}
+          >
+            {children}
+          </button>
+        );
+      };
+
+      const Input = ({ label, ...props }) => (
+        <div style={{ marginBottom: '12px' }}>
+          {label ? <label style={{ display:'block', marginBottom:'6px', fontSize:'12px', color:'#9ca3af', fontWeight:600 }}>{label}</label> : null}
+          <input
+            {...props}
+            style={{
+              width:'100%',
+              padding:'10px 12px',
+              background:'#141414',
+              border:'1px solid #2a2a2a',
+              borderRadius:'10px',
+              color:'#e5e5e5',
+              fontSize:'14px',
+              outline:'none',
+              ...props.style
+            }}
+          />
+        </div>
+      );
+
+      const TextArea = ({ label, ...props }) => (
+        <div style={{ marginBottom: '12px' }}>
+          {label ? <label style={{ display:'block', marginBottom:'6px', fontSize:'12px', color:'#9ca3af', fontWeight:600 }}>{label}</label> : null}
+          <textarea
+            {...props}
+            style={{
+              width:'100%',
+              padding:'10px 12px',
+              background:'#141414',
+              border:'1px solid #2a2a2a',
+              borderRadius:'10px',
+              color:'#e5e5e5',
+              fontSize:'14px',
+              outline:'none',
+              minHeight:'80px',
+              resize:'vertical',
+              ...props.style
+            }}
+          />
+        </div>
+      );
+
+      const Select = ({ label, options, ...props }) => (
+        <div style={{ marginBottom: '12px' }}>
+          {label ? <label style={{ display:'block', marginBottom:'6px', fontSize:'12px', color:'#9ca3af', fontWeight:600 }}>{label}</label> : null}
+          <select
+            {...props}
+            style={{
+              width:'100%',
+              padding:'10px 12px',
+              background:'#141414',
+              border:'1px solid #2a2a2a',
+              borderRadius:'10px',
+              color:'#e5e5e5',
+              fontSize:'14px',
+              outline:'none',
+              cursor:'pointer',
+              ...props.style
+            }}
+          >
+            {options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+        </div>
+      );
+
+      const Modal = ({ open, title, onClose, children }) => {
+        if (!open) return null;
+        return (
+          <div
+            onClick={onClose}
+            style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.86)', display:'flex', alignItems:'center', justifyContent:'center', zIndex:1000, padding:'18px' }}
+          >
+            <div
+              onClick={(e)=>e.stopPropagation()}
+              style={{ width:'100%', maxWidth:'560px', background:'#0f0f0f', border:'1px solid #262626', borderRadius:'16px', overflow:'hidden' }}
+            >
+              <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'16px 18px', borderBottom:'1px solid #1f1f1f' }}>
+                <div style={{ fontWeight:800 }}>{title}</div>
+                <button onClick={onClose} style={{ background:'none', border:'none', color:'#9ca3af', fontSize:'20px', cursor:'pointer' }}>×</button>
+              </div>
+              <div style={{ padding:'16px 18px' }}>
+                {children}
+              </div>
+            </div>
+          </div>
+        );
+      };
+
+      const Chart = ({ points, goalMin }) => {
+        // points: [{date, sleepMin}]
+        const W = 1000, H = 240, pad = 24;
+        const minY = 3*60, maxY = 11*60; // 3h..11h
+        const data = points.slice(-30);
+        if (!data.length) {
+          return (
+            <div style={{ padding:'14px', border:'1px solid #1f1f1f', borderRadius:'14px', background:'#0b0b0b', color:'#6b7280' }}>
+              Нет данных — добавь хотя бы пару дней, и график оживёт.
+            </div>
+          );
+        }
+        const xs = data.map((_, i) => pad + (i*(W-2*pad))/Math.max(1, data.length-1));
+        const ys = data.map(p => {
+          const v = clamp(p.sleepMin ?? 0, 0, 24*60);
+          const y = pad + (1 - ((v - minY) / (maxY - minY))) * (H-2*pad);
+          return clamp(y, pad, H-pad);
+        });
+        const poly = xs.map((x,i)=>`${x.toFixed(1)},${ys[i].toFixed(1)}`).join(' ');
+        const goalY = pad + (1 - ((goalMin - minY) / (maxY - minY))) * (H-2*pad);
+
+        return (
+          <div style={{ border:'1px solid #1f1f1f', borderRadius:'14px', background:'#0b0b0b', overflow:'hidden' }}>
+            <div style={{ padding:'12px 14px', borderBottom:'1px solid #141414', color:'#9ca3af', fontSize:'12px' }}>
+              Сон за последние 30 дней
+            </div>
+            <svg viewBox={`0 0 ${W} ${H}`} style={{ width:'100%', display:'block' }}>
+              <rect x="0" y="0" width={W} height={H} fill="#0b0b0b" />
+              {/* grid */}
+              {[4,6,8,10].map(h => {
+                const y = pad + (1 - (((h*60) - minY)/(maxY-minY))) * (H-2*pad);
+                return (
+                  <g key={h}>
+                    <line x1={pad} y1={y} x2={W-pad} y2={y} stroke="#141414" strokeWidth="2" />
+                    <text x={pad} y={y-6} fill="#525252" fontSize="28">{h}ч</text>
+                  </g>
+                );
+              })}
+              {/* goal */}
+              <line x1={pad} y1={goalY} x2={W-pad} y2={goalY} stroke="#3b82f6" strokeWidth="3" strokeDasharray="10 8" opacity="0.7" />
+              {/* polyline */}
+              <polyline points={poly} fill="none" stroke="#e5e5e5" strokeWidth="6" strokeLinejoin="round" strokeLinecap="round" opacity="0.9" />
+              {/* dots */}
+              {xs.map((x,i)=>(
+                <circle key={i} cx={x} cy={ys[i]} r="7" fill="#e5e5e5" opacity="0.9" />
+              ))}
+            </svg>
+          </div>
+        );
+      };
+
+      function App() {
+        const [data, setData] = useState(DEFAULT_DATA);
+        const [modal, setModal] = useState({ open:false, mode:'add', item:null });
+
+        useEffect(() => {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            try {
+              const parsed = JSON.parse(raw);
+              setData({ ...DEFAULT_DATA, ...parsed });
+            } catch (e) { console.error(e); }
+          }
+        }, []);
+        useEffect(() => {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+        }, [data]);
+
+        const sorted = useMemo(() => {
+          return [...(data.entries||[])].sort((a,b)=> (b.date||'').localeCompare(a.date||''));
+        }, [data.entries]);
+
+        const lastNDays = (n) => {
+          const today = new Date();
+          const start = new Date(today);
+          start.setDate(start.getDate() - (n-1));
+          const map = new Map((data.entries||[]).map(e => [e.date, e]));
+          const out = [];
+          for (let i=0;i<n;i++){
+            const d = new Date(start);
+            d.setDate(start.getDate()+i);
+            const ds = d.toISOString().split('T')[0];
+            const e = map.get(ds);
+            out.push({ date: ds, sleepMin: e?.sleepMin ?? null, quality: e?.quality ?? null, energy: e?.energy ?? null });
+          }
+          return out;
+        };
+
+        const stats = useMemo(() => {
+          const list = data.entries || [];
+          const byDate = new Map(list.map(e=>[e.date,e]));
+          const now = new Date();
+          const mkRange = (days) => {
+            const out=[];
+            for (let i=0;i<days;i++){
+              const d=new Date(now);
+              d.setDate(now.getDate()-i);
+              out.push(d.toISOString().split('T')[0]);
+            }
+            return out;
+          };
+          const avg = (arr, key) => {
+            const vals = arr.map(ds=>byDate.get(ds)?.[key]).filter(v=>typeof v === 'number' && !isNaN(v));
+            if (!vals.length) return null;
+            return vals.reduce((a,b)=>a+b,0)/vals.length;
+          };
+          const avg7 = avg(mkRange(7), 'sleepMin');
+          const avg30 = avg(mkRange(30), 'sleepMin');
+          const q7 = avg(mkRange(7), 'quality');
+          const e7 = avg(mkRange(7), 'energy');
+          const last = list.slice().sort((a,b)=> (b.date||'').localeCompare(a.date||''))[0] || null;
+          return { avg7, avg30, q7, e7, last };
+        }, [data.entries]);
+
+        const chartPoints = useMemo(()=> lastNDays(30).filter(p=>p.sleepMin !== null), [data.entries]);
+
+        const openAdd = () => setModal({ open:true, mode:'add', item: { date: getToday(), sleepH: 7, sleepM: 30, sleepPeriods: [{ start: '23:00', end: '07:00' }], quality: 3, energy: 3, clarity: 3, mood: 3, note:'' } });
+        const openEdit = (entry) => {
+          const h = Math.floor((entry.sleepMin||0)/60);
+          const m = (entry.sleepMin||0)%60;
+          setModal({ open:true, mode:'edit', item: { ...entry, sleepH: h, sleepM: m, sleepPeriods: entry.sleepPeriods || [{ start: '23:00', end: '07:00' }] } });
+        };
+        const close = () => setModal({ open:false, mode:'add', item:null });
+
+        const up = (k,v) => setModal(m => ({ ...m, item: { ...m.item, [k]: v } }));
+
+        const save = () => {
+          const it = modal.item;
+          // Calculate total sleep from periods
+          let totalSleepMin = 0;
+          const periods = it.sleepPeriods || [];
+          periods.forEach(p => {
+            if (p.start && p.end) {
+              const [sh, sm] = p.start.split(':').map(Number);
+              const [eh, em] = p.end.split(':').map(Number);
+              let startMin = sh * 60 + sm;
+              let endMin = eh * 60 + em;
+              // If end is before start, assume it's next day
+              if (endMin <= startMin) endMin += 24 * 60;
+              totalSleepMin += endMin - startMin;
+            }
+          });
+          // Fallback to manual hours if no periods
+          if (totalSleepMin === 0) {
+            totalSleepMin = parseMinutes(it.sleepH, it.sleepM);
+          }
+          const entry = {
+            id: it.id || generateId(),
+            date: it.date,
+            sleepMin: totalSleepMin,
+            sleepPeriods: periods.filter(p => p.start && p.end),
+            quality: Number(it.quality),
+            energy: Number(it.energy),
+            clarity: Number(it.clarity),
+            mood: Number(it.mood),
+            note: it.note || '',
+            updatedAt: new Date().toISOString()
+          };
+          setData(d => {
+            const rest = (d.entries||[]).filter(e => e.id !== entry.id && e.date !== entry.date);
+            return { ...d, entries: [...rest, entry] };
+          });
+          close();
+        };
+
+        const del = (id) => {
+          if (!confirm('Удалить запись?')) return;
+          setData(d => ({ ...d, entries: (d.entries||[]).filter(e => e.id !== id) }));
+        };
+
+        const setGoal = (min) => setData(d => ({ ...d, settings: { ...d.settings, sleepGoalMin: min } }));
+
+        const scoreOptions = (label) => (
+          [{value:1,label:`1 — ${label} низко`},
+           {value:2,label:`2 — ниже среднего`},
+           {value:3,label:`3 — средне`},
+           {value:4,label:`4 — хорошо`},
+           {value:5,label:`5 — отлично`}]
+        );
+
+        return (
+          <div style={{ padding:'16px' }}>
+            <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', gap:'10px', flexWrap:'wrap', marginBottom:'12px' }}>
+              <div>
+                <div style={{ fontSize:'18px', fontWeight:900 }}>Сон + энергия</div>
+                <div style={{ fontSize:'12px', color:'#9ca3af', marginTop:'4px', lineHeight:1.4 }}>
+                  Ввод вручную: длительность сна + качество. Энергия/ясность/настроение — твои быстрые маркеры состояния.
+                </div>
+              </div>
+              <div style={{ display:'flex', gap:'8px', flexWrap:'wrap' }}>
+                <Button variant="secondary" onClick={() => {
+                  const h = prompt('Цель сна (часы), например 7', String(Math.floor((data.settings.sleepGoalMin||450)/60)));
+                  if (h === null) return;
+                  const m = prompt('Цель сна (минуты), например 30', String((data.settings.sleepGoalMin||450)%60));
+                  if (m === null) return;
+                  setGoal(parseMinutes(h, m));
+                }}>🎯 Цель сна</Button>
+                
+                {/* Экспорт данных сна */}
+                <Button variant="secondary" onClick={() => {
+                  const exportData = JSON.stringify(data, null, 2);
+                  const blob = new Blob([exportData], { type: 'application/json' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `sleep-tracker-backup-${new Date().toISOString().split('T')[0]}.json`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                }}>📥 Экспорт</Button>
+                
+                {/* Импорт данных сна */}
+                <label style={{ display: 'inline-block' }}>
+                  <input
+                    type="file"
+                    accept=".json"
+                    style={{ display: 'none' }}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      const reader = new FileReader();
+                      reader.onload = (event) => {
+                        try {
+                          const imported = JSON.parse(event.target.result);
+                          if (imported && typeof imported === 'object') {
+                            setData({ ...DEFAULT_DATA, ...imported });
+                            alert('Данные сна успешно импортированы!');
+                          }
+                        } catch (err) {
+                          alert('Ошибка чтения файла: ' + err.message);
+                        }
+                      };
+                      reader.readAsText(file);
+                      e.target.value = '';
+                    }}
+                  />
+                  <div style={{ padding: '10px 16px', backgroundColor: '#262626', border: '1px solid #404040', borderRadius: '10px', color: '#e5e5e5', fontSize: '14px', fontWeight: '500', cursor: 'pointer' }}>📤 Импорт</div>
+                </label>
+                
+                <Button onClick={openAdd}>➕ Добавить</Button>
+              </div>
+            </div>
+
+            <div style={{ display:'grid', gridTemplateColumns:'repeat(4, minmax(0, 1fr))', gap:'10px', marginBottom:'12px' }}>
+              <StatCard label="Средний сон 7 дней" value={stats.avg7 ? fmtMin(stats.avg7) : '—'} sub={stats.q7 ? `качество сна: ${stats.q7.toFixed(1)}/5 • энергия: ${stats.e7 ? stats.e7.toFixed(1) : '—'}/5` : 'нет данных'} />
+              <StatCard label="Средний сон 30 дней" value={stats.avg30 ? fmtMin(stats.avg30) : '—'} sub={`цель: ${fmtMin(data.settings.sleepGoalMin || 0)}`} />
+              <StatCard label="Последняя запись" value={stats.last ? stats.last.date : '—'} sub={stats.last ? `сон: ${fmtMin(stats.last.sleepMin)} • качество: ${stats.last.quality}/5 • энергия: ${stats.last.energy}/5` : ''} />
+              <StatCard label="Долг сна (7 дней)" value={
+                stats.avg7 ? fmtMin(Math.max(0, (data.settings.sleepGoalMin || 0) - stats.avg7)) : '—'
+              } sub="если меньше нуля — ты в плюсе" />
+            </div>
+
+            <Chart points={chartPoints} goalMin={data.settings.sleepGoalMin || 450} />
+
+            <div style={{ marginTop:'12px', border:'1px solid #1f1f1f', borderRadius:'14px', background:'#0b0b0b', overflow:'hidden' }}>
+              <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'12px 14px', borderBottom:'1px solid #141414' }}>
+                <div style={{ fontWeight:800 }}>Записи</div>
+                <div style={{ fontSize:'12px', color:'#9ca3af' }}>{sorted.length} шт.</div>
+              </div>
+
+              <div style={{ padding:'6px' }}>
+                {sorted.length === 0 ? (
+                  <div style={{ padding:'14px', color:'#6b7280' }}>Пока пусто. Добавь сегодняшний сон — и начнём строить динамику.</div>
+                ) : sorted.map(e => (
+                  <div key={e.id} style={{ display:'grid', gridTemplateColumns:'100px 1fr 100px', gap:'10px', alignItems:'center', padding:'10px 10px', borderBottom:'1px solid #141414' }}>
+                    <div style={{ fontWeight:800, fontSize: '13px' }}>{e.date}</div>
+                    <div style={{ color:'#cfcfcf', fontSize:'13px', lineHeight:1.4 }}>
+                      <div>Сон: <b style={{ color: '#60a5fa' }}>{fmtMin(e.sleepMin)}</b> • качество: <b>{e.quality}/5</b> • энергия: <b>{e.energy}/5</b></div>
+                      {e.sleepPeriods && e.sleepPeriods.length > 0 && (
+                        <div style={{ fontSize: '12px', color: '#6b7280', marginTop: '4px' }}>
+                          {e.sleepPeriods.map((p, i) => (
+                            <span key={i} style={{ marginRight: '8px', padding: '2px 6px', backgroundColor: '#1a1a2e', borderRadius: '4px' }}>
+                              {p.start} → {p.end}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {e.note ? <div style={{ color:'#9ca3af', marginTop:'4px', fontSize: '12px' }}>{e.note}</div> : null}
+                    </div>
+                    <div style={{ display:'flex', justifyContent:'flex-end', gap:'8px' }}>
+                      <Button variant="ghost" onClick={() => openEdit(e)} style={{ padding:'8px 10px' }}>✏️</Button>
+                      <Button variant="ghost" onClick={() => del(e.id)} style={{ padding:'8px 10px' }}>🗑️</Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <Modal open={modal.open} title={modal.mode === 'add' ? 'Новая запись' : 'Редактировать'} onClose={close}>
+              {modal.item ? (
+                <div>
+                  <Input label="Дата" type="date" value={modal.item.date} onChange={(e)=>up('date', e.target.value)} />
+                  
+                  <div style={{ marginBottom: '16px', padding: '12px', backgroundColor: '#141414', borderRadius: '8px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                      <div style={{ fontSize: '13px', fontWeight: '600', color: '#9ca3af' }}>Периоды сна</div>
+                      <button 
+                        onClick={() => up('sleepPeriods', [...(modal.item.sleepPeriods || []), { start: '', end: '' }])}
+                        style={{ padding: '4px 10px', backgroundColor: '#262626', border: 'none', borderRadius: '6px', color: '#9ca3af', fontSize: '12px', cursor: 'pointer' }}
+                      >+ Добавить период</button>
+                    </div>
+                    {(modal.item.sleepPeriods || []).map((period, idx) => (
+                      <div key={idx} style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '8px' }}>
+                        <input 
+                          type="time" 
+                          value={period.start || ''} 
+                          onChange={(e) => {
+                            const newPeriods = [...(modal.item.sleepPeriods || [])];
+                            newPeriods[idx] = { ...newPeriods[idx], start: e.target.value };
+                            up('sleepPeriods', newPeriods);
+                          }}
+                          style={{ flex: 1, padding: '8px', backgroundColor: '#262626', border: '1px solid #404040', borderRadius: '6px', color: '#e5e5e5', fontSize: '14px' }}
+                        />
+                        <span style={{ color: '#6b7280' }}>→</span>
+                        <input 
+                          type="time" 
+                          value={period.end || ''} 
+                          onChange={(e) => {
+                            const newPeriods = [...(modal.item.sleepPeriods || [])];
+                            newPeriods[idx] = { ...newPeriods[idx], end: e.target.value };
+                            up('sleepPeriods', newPeriods);
+                          }}
+                          style={{ flex: 1, padding: '8px', backgroundColor: '#262626', border: '1px solid #404040', borderRadius: '6px', color: '#e5e5e5', fontSize: '14px' }}
+                        />
+                        {(modal.item.sleepPeriods || []).length > 1 && (
+                          <button 
+                            onClick={() => up('sleepPeriods', (modal.item.sleepPeriods || []).filter((_, i) => i !== idx))}
+                            style={{ padding: '6px 10px', backgroundColor: '#7f1d1d', border: 'none', borderRadius: '6px', color: '#fca5a5', fontSize: '12px', cursor: 'pointer' }}
+                          >✕</button>
+                        )}
+                      </div>
+                    ))}
+                    <div style={{ fontSize: '11px', color: '#525252', marginTop: '8px' }}>
+                      Пример: 23:00 → 07:00 (ночной сон) + 14:00 → 15:30 (дневной сон)
+                    </div>
+                  </div>
+                  
+                  <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'10px', marginBottom: '8px' }}>
+                    <Input label="Или вручную — часы" type="number" min="0" max="24" value={modal.item.sleepH} onChange={(e)=>up('sleepH', e.target.value)} />
+                    <Input label="Или вручную — минуты" type="number" min="0" max="59" value={modal.item.sleepM} onChange={(e)=>up('sleepM', e.target.value)} />
+                  </div>
+                  <div style={{ fontSize: '11px', color: '#525252', marginBottom: '16px' }}>Если заполнены периоды — они приоритетнее ручного ввода</div>
+                  
+                  <Select label="Качество сна (1–5)" value={modal.item.quality} onChange={(e)=>up('quality', e.target.value)} options={scoreOptions('')} />
+                  <Select label="Энергия утром (1–5)" value={modal.item.energy} onChange={(e)=>up('energy', e.target.value)} options={scoreOptions('энергия')} />
+                  <Select label="Ясность головы (1–5)" value={modal.item.clarity} onChange={(e)=>up('clarity', e.target.value)} options={scoreOptions('ясность')} />
+                  <Select label="Настроение (1–5)" value={modal.item.mood} onChange={(e)=>up('mood', e.target.value)} options={scoreOptions('настроение')} />
+                  <TextArea label="Заметка (кофе/стресс/алко/болезнь — что угодно)" value={modal.item.note} onChange={(e)=>up('note', e.target.value)} />
+                  <div style={{ display:'flex', gap:'10px', justifyContent:'flex-end' }}>
+                    <Button variant="secondary" onClick={close}>Отмена</Button>
+                    <Button onClick={save}>Сохранить</Button>
+                  </div>
+                </div>
+              ) : null}
+            </Modal>
+          </div>
+        );
+      }
+
+      return App;
+    })();
+
+    const TABS = [
+      { id: 'fitness', label: '🏋️ Тело', component: FitnessTracker },
+      { id: 'sleep', label: '😴 Сон', component: SleepTracker },
+    ];
+
+    function BodyApp() {
+      const [tab, setTab] = useState('fitness');
+      const active = TABS.find(t => t.id === tab) || TABS[0];
+      const ActiveComp = active.component;
+
+      return (
+        <div>
+          <div className="topbar">
+            <div className="wrap">
+              <div className="row">
+                <div className="brand">Body Tracker — Сон и Тело</div>
+                <div className="tabs">
+                  {TABS.map(t => (
+                    <button
+                      key={t.id}
+                      className={"tab " + (t.id === tab ? "active" : "")}
+                      onClick={() => setTab(t.id)}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="shell">
+            <div className="moduleRoot">
+              <ActiveComp />
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<BodyApp />);
+    
+    // Регистрация Service Worker для PWA
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js')
+          .then(reg => console.log('SW registered:', reg.scope))
+          .catch(err => console.log('SW registration failed:', err));
+      });
+    }
+  </script>
+</body>
+</html>
